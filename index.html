@@ -1,187 +1,329 @@
 <!DOCTYPE html>
-<html lang="zh-TW">
+<html lang="zh-Hant">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>晶靈樹醫 Pippa 的森林 ｜ 物件導向程式設計作品集</title>
+  <title>晶靈樹醫的森林</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@500;700&display=swap" rel="stylesheet">
   <style>
+    /* 介面的方向：像一本野外觀察筆記。墨色底、米白字、蜜色重點，細線、小圓角，不用毛玻璃與膠囊按鈕。 */
     :root {
-      --bg: #11221f;
-      --card-bg: rgba(22, 44, 40, 0.85);
-      --fg: #d9f2e4;
-      --accent: #ffe6a8;
-      --btn-bg: #1c5244;
-      --btn-hover: #287360;
+      --ink: #ece5d3;
+      --ink-dim: rgba(236, 229, 211, 0.64);
+      --ink-faint: rgba(236, 229, 211, 0.38);
+      --panel: rgba(16, 21, 18, 0.80);
+      --line: rgba(236, 229, 211, 0.16);
+      --honey: #d9b56a;
+      --serif: "Noto Serif TC", "Songti TC", "PMingLiU", serif;
+      --sans: "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", system-ui, sans-serif;
     }
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      min-height: 100vh;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      background: radial-gradient(circle at 50% 30%, #1a3832 0%, #0d1a18 100%);
-      color: var(--fg);
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-      padding: 24px;
-      line-height: 1.6;
-    }
-    .card {
-      background: var(--card-bg);
-      border: 1px solid rgba(217, 242, 228, 0.2);
-      border-radius: 20px;
-      padding: 36px 28px;
-      max-width: 460px;
-      width: 100%;
-      text-align: center;
-      box-shadow: 0 20px 40px rgba(0,0,0,0.4), 0 0 50px rgba(255, 230, 168, 0.08);
-      backdrop-filter: blur(10px);
-    }
-    .badge {
-      display: inline-block;
-      font-size: 12px;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
-      padding: 4px 12px;
-      border-radius: 20px;
-      background: rgba(255, 230, 168, 0.15);
-      color: var(--accent);
-      margin-bottom: 16px;
-      font-weight: 600;
-    }
-    h1 {
-      font-size: 26px;
-      font-weight: 700;
-      color: #ffffff;
-      margin-bottom: 8px;
-      letter-spacing: 0.02em;
-    }
-    p.desc {
-      font-size: 14px;
-      opacity: 0.82;
-      margin-bottom: 28px;
-    }
-    .primary-btn {
-      display: block;
-      width: 100%;
-      padding: 16px 20px;
-      font-size: 16px;
-      font-weight: 700;
-      color: #0c2a20;
-      background: linear-gradient(135deg, #ffe6a8 0%, #82e1b4 100%);
-      border: none;
-      border-radius: 12px;
-      text-decoration: none;
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #1b2420; color: var(--ink); font-family: var(--sans); }
+    canvas { display: block; touch-action: none; }
+    [hidden] { display: none !important; }
+    body.shot .ui { display: none !important; }
+
+    button {
+      font: 13px/1.2 var(--sans);
+      color: var(--ink);
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 7px 12px;
       cursor: pointer;
-      box-shadow: 0 6px 18px rgba(130, 225, 180, 0.35);
-      transition: transform 0.15s ease, filter 0.15s ease;
-      margin-bottom: 14px;
+      user-select: none;
+      -webkit-user-select: none;
+      transition: border-color .15s, color .15s;
     }
-    .primary-btn:hover {
-      transform: translateY(-2px);
-      filter: brightness(1.08);
+    button:hover { border-color: rgba(236, 229, 211, 0.45); }
+    button.on { color: var(--honey); border-color: rgba(217, 181, 106, 0.6); }
+    button:focus-visible { outline: 2px solid var(--honey); outline-offset: 2px; }
+
+    /* 左上：地點與時間，直接寫在畫面上，像筆記頁眉 */
+    #place {
+      position: fixed; top: 16px; left: 18px; z-index: 5;
+      pointer-events: none;
+      text-shadow: 0 1px 8px rgba(0, 0, 0, 0.55);
     }
-    .timer-hint {
-      font-size: 12px;
-      opacity: 0.65;
-      margin-bottom: 24px;
-    }
-    .links-title {
-      font-size: 12px;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      opacity: 0.5;
-      margin-bottom: 10px;
-      border-top: 1px solid rgba(217, 242, 228, 0.12);
-      padding-top: 20px;
-    }
-    .milestones {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-    .m-item {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 10px 14px;
-      background: rgba(0, 0, 0, 0.25);
-      border: 1px solid rgba(217, 242, 228, 0.1);
+    #place h1 { margin: 0; font: 700 18px/1.3 var(--serif); letter-spacing: .12em; }
+    #place p { margin: 2px 0 0; font-size: 12px; letter-spacing: .08em; color: var(--ink-dim); }
+    #fps { margin-top: 6px; font: 11px/1.4 ui-monospace, monospace; color: var(--ink-dim); }
+
+    /* 右上：工具 */
+    #tools { position: fixed; top: 14px; right: 16px; z-index: 5; display: flex; gap: 8px; }
+
+    /* 左下：觀察卡 */
+    #card {
+      position: fixed; left: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 5;
+      width: min(300px, calc(100vw - 32px));
+      background: var(--panel);
+      border: 1px solid var(--line);
       border-radius: 8px;
-      color: var(--fg);
-      text-decoration: none;
-      font-size: 13px;
-      transition: background 0.15s ease, border-color 0.15s ease;
+      padding: 14px 16px 12px;
     }
-    .m-item:hover {
-      background: rgba(28, 82, 68, 0.4);
-      border-color: rgba(217, 242, 228, 0.3);
+    #card header { display: flex; align-items: baseline; gap: 10px; }
+    #cName { font: 700 18px/1.2 var(--serif); letter-spacing: .06em; }
+    #cTrait { font-size: 12px; color: var(--honey); letter-spacing: .06em; cursor: help; }
+    #cClose { margin-left: auto; padding: 2px 8px; font-size: 16px; line-height: 1; background: none; border-color: transparent; color: var(--ink-dim); }
+    #cClose:hover { color: var(--ink); }
+    #cStatus { margin: 8px 0 10px; font: 500 14px/1.5 var(--serif); }
+    .meter { display: grid; grid-template-columns: 3.5em 1fr; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-dim); margin-bottom: 4px; }
+    .bar { height: 3px; background: rgba(236, 229, 211, 0.12); }
+    .bar i { display: block; height: 100%; width: 50%; transition: width .3s linear, background .4s; }
+    #cMeta { margin: 8px 0 0; font-size: 11px; color: var(--ink-faint); }
+    #card footer { display: flex; align-items: center; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+    #card footer button { padding: 5px 10px; font-size: 12px; }
+    #cMode { flex: 1; font-size: 11px; color: var(--ink-dim); line-height: 1.4; }
+
+    /* 底部中間：依情境改變的提示 */
+    #hint {
+      position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
+      z-index: 4; pointer-events: none;
+      font-size: 12px; letter-spacing: .04em; color: var(--ink-dim);
+      text-shadow: 0 1px 6px rgba(0, 0, 0, 0.8);
+      white-space: nowrap; max-width: calc(100vw - 32px); overflow: hidden; text-overflow: ellipsis;
     }
-    .m-tag {
-      font-size: 11px;
-      opacity: 0.6;
+    body:has(#card:not([hidden])) #hint { left: calc(50% + 160px); max-width: calc(100vw - 360px); }
+
+    /* 觸控裝置才出現的方向鍵 */
+    #pad { display: none; }
+    @media (pointer: coarse) {
+      #pad {
+        position: fixed; right: 14px; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); z-index: 5;
+        display: grid; grid-template-columns: repeat(3, 46px); grid-template-rows: repeat(3, 46px); gap: 6px;
+      }
+      #pad button { padding: 0; font-size: 16px; touch-action: none; }
+      #pad .up { grid-area: 1 / 2; } #pad .lf { grid-area: 2 / 1; } #pad .rt { grid-area: 2 / 3; } #pad .dn { grid-area: 3 / 2; }
+      #pad .rise { grid-area: 1 / 3; font-size: 12px; } #pad .sink { grid-area: 3 / 3; font-size: 12px; }
+      #hint { bottom: calc(176px + env(safe-area-inset-bottom, 0px)); white-space: normal; text-align: center; }
+      body:has(#card:not([hidden])) #hint { left: 50%; max-width: calc(100vw - 32px); }
     }
+
+    .tool-link { font: 13px/1.2 var(--sans); color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 7px 12px; text-decoration: none; }
+    .tool-link:hover { border-color: rgba(236, 229, 211, 0.45); }
+    body.designing #tools .tool-link { display: none; }
+    button.primary { color: var(--honey); border-color: rgba(217, 181, 106, 0.55); }
+
+    /* 右下：森林日誌 */
+    #log {
+      position: fixed; right: 18px; bottom: calc(48px + env(safe-area-inset-bottom, 0px)); z-index: 4;
+      margin: 0; padding: 0; list-style: none; pointer-events: none;
+      display: flex; flex-direction: column; align-items: flex-end; gap: 4px;
+      max-width: min(360px, calc(100vw - 36px));
+    }
+    #log li {
+      font: 500 13px/1.5 var(--serif); color: var(--ink);
+      text-shadow: 0 1px 6px rgba(0, 0, 0, 0.85);
+      text-align: right; transition: opacity 2s;
+    }
+    #log li span { font: 11px var(--sans); color: var(--honey); margin-right: 4px; }
+    #log li.fade { opacity: 0; }
+    @media (pointer: coarse) { #log { bottom: auto; top: 96px; } }
+
+    /* 孵育介面：右側的一頁「孵育紀錄表」 */
+    #designer {
+      position: fixed; top: 0; right: 0; bottom: 0; z-index: 8;
+      width: min(380px, 100vw);
+      display: flex; flex-direction: column;
+      background: rgba(18, 23, 20, 0.94);
+      border-left: 1px solid var(--line);
+    }
+    #designer header { padding: 22px 22px 12px; border-bottom: 1px solid var(--line); }
+    #designer h2 { margin: 0 0 6px; font: 700 19px/1.3 var(--serif); letter-spacing: .1em; }
+    #designer header p { margin: 0; font-size: 12px; line-height: 1.6; color: var(--ink-dim); }
+    .d-body { flex: 1; overflow-y: auto; padding: 8px 22px 12px; }
+    .field { display: grid; grid-template-columns: 3.5em 1fr auto; align-items: center; gap: 8px; margin: 12px 0; }
+    .field label { font-size: 13px; color: var(--ink-dim); }
+    .field input {
+      grid-column: 2 / span 1; min-width: 0;
+      font: 500 15px/1.4 var(--serif); color: var(--ink);
+      background: transparent; border: 0; border-bottom: 1px solid var(--line);
+      padding: 4px 2px; outline: none;
+    }
+    .field:not(:has(button)) input { grid-column: 2 / span 2; }
+    .field input:focus { border-bottom-color: var(--honey); }
+    .field button { padding: 4px 10px; font-size: 12px; }
+    #designer fieldset { border: 0; margin: 14px 0 0; padding: 0; }
+    #designer legend { padding: 0; margin-bottom: 8px; font-size: 13px; color: var(--ink-dim); }
+    #designer legend small { font-size: 11px; color: var(--ink-faint); margin-left: 6px; }
+    .swatches { display: flex; flex-wrap: wrap; gap: 8px; }
+    .sw {
+      width: 34px; height: 34px; padding: 0; border-radius: 50%;
+      border: 1px solid rgba(0, 0, 0, 0.3); box-shadow: 0 0 0 1px var(--line);
+    }
+    .sw.on { box-shadow: 0 0 0 2px #161c19, 0 0 0 4px var(--honey); }
+    .sw.custom {
+      position: relative; display: grid; place-items: center; overflow: hidden; cursor: pointer;
+      font-size: 10px; color: var(--ink-dim); background: transparent; border: 1px dashed var(--line);
+    }
+    .sw.custom.on { color: #1b1b1b; }
+    .sw.custom input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chips button { padding: 6px 11px; font-size: 13px; }
+    .chips button.on { color: var(--honey); border-color: rgba(217, 181, 106, 0.7); background: rgba(217, 181, 106, 0.1); }
+    .chips button.dot::before {
+      content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+      background: var(--dot); margin-right: 6px; vertical-align: 1px;
+    }
+    .range { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 12px; color: var(--ink-dim); }
+    .range input { flex: 1; accent-color: var(--honey); }
+    .note { margin: 8px 0 0; font-size: 12px; line-height: 1.6; color: var(--ink-dim); }
+    #designer footer { padding: 12px 22px calc(16px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--line); }
+    #designer footer .note { margin: 0 0 10px; }
+    .d-actions { display: flex; gap: 8px; }
+    .d-actions button { flex: 1; padding: 9px; }
+    .d-actions .primary { flex: 1.6; font-size: 14px; }
+    body.designing #card, body.designing #pad { display: none !important; }
+    body.designing #tools { right: 396px; }
+    body.designing #tools button:not(#designBtn) { display: none; }
+    body.designing #hint { left: calc((100vw - 380px) / 2); max-width: calc(100vw - 420px); }
+    @media (max-width: 760px) {
+      #designer { top: auto; height: 58vh; width: 100vw; border-left: 0; border-top: 1px solid var(--line); }
+      #designer header { padding: 14px 18px 8px; }
+      #designer header p { display: none; }
+      .d-body { padding: 4px 18px 8px; }
+      body.designing #hint { display: none; }
+      body.designing #tools { display: none; }
+    }
+
+    /* 第一次進來的說明頁 */
+    #intro {
+      position: fixed; inset: 0; z-index: 20;
+      display: grid; place-items: center;
+      background: rgba(10, 14, 12, 0.6);
+      padding: 16px;
+    }
+    #intro article {
+      width: min(520px, 100%);
+      max-height: calc(100vh - 32px); overflow: auto;
+      background: #161c19;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 26px 28px 22px;
+    }
+    #intro h2 { margin: 0 0 4px; font: 700 22px/1.3 var(--serif); letter-spacing: .1em; }
+    #intro .sub { margin: 0 0 16px; font-size: 12px; color: var(--ink-dim); letter-spacing: .06em; }
+    #intro p.lead { font: 500 15px/1.8 var(--serif); margin: 0 0 18px; }
+    #intro dl { display: grid; grid-template-columns: max-content 1fr; gap: 8px 18px; margin: 0 0 20px; font-size: 13px; }
+    #intro dt { color: var(--honey); white-space: nowrap; }
+    #intro dd { margin: 0; color: var(--ink-dim); }
+    kbd { font: 12px ui-monospace, monospace; padding: 1px 5px; border: 1px solid var(--line); border-radius: 4px; color: var(--ink); }
+    #introGo { width: 100%; padding: 10px; font-size: 14px; border-color: rgba(217, 181, 106, 0.6); color: var(--honey); }
   </style>
 </head>
 <body>
-  <div class="card">
-    <div class="badge">後未來動物園 ・ 物種作品集</div>
-    <h1>晶靈樹醫 Pippa</h1>
-    <p class="desc">國立清華大學 科技藝術「物件導向程式設計與創作」</p>
-    
-    <a id="enterBtn" class="primary-btn" href="./m5-habitat/">🌿 進入最新進度：M5 母樹林・清溪苔地</a>
-    <div class="timer-hint" id="timerHint">（<span id="countdown">4</span> 秒後自動跳轉，點擊取消）</div>
-
-    <div class="links-title">歷程作品存檔</div>
-    <div class="milestones">
-      <a class="m-item" href="./m5-habitat/">
-        <span>🌳 M5 棲地：孵育、落木與重生</span>
-        <span class="m-tag">最新遊玩</span>
-      </a>
-      <a class="m-item" href="./m4-population/">
-        <span>🌲 M4 族群：有機森林重塑</span>
-        <span class="m-tag">作業存檔</span>
-      </a>
-      <a class="m-item" href="./m3-creature/">
-        <span>🌿 M3 個體：晶靈樹醫的森林</span>
-        <span class="m-tag">報告存檔</span>
-      </a>
-      <a class="m-item" href="./m2-species/">
-        <span>✨ M2 物種：雛形展示</span>
-        <span class="m-tag">互動原型</span>
-      </a>
-      <a class="m-item" href="./m0-outfit/">
-        <span>🫧 M0 裝備：會呼吸的圓</span>
-        <span class="m-tag">基礎測試</span>
-      </a>
-      <a class="m-item" href="https://github.com/zerookt/0oneeez" target="_blank" rel="noopener">
-        <span>📦 GitHub 原始碼與開發紀錄</span>
-        <span class="m-tag">Repository ↗</span>
-      </a>
-    </div>
+  <div id="place" class="ui">
+    <h1>母樹林 · 清溪苔地</h1>
+    <p id="phase">白晝 · 林下漫射光</p>
+    <div id="fps" hidden></div>
   </div>
 
-  <script>
-    let timeLeft = 4;
-    let timerActive = true;
-    const countEl = document.getElementById('countdown');
-    const hintEl = document.getElementById('timerHint');
+  <div id="tools" class="ui">
+    <button id="designBtn" class="primary" title="設計一隻自己的樹醫（B）">孵育新生物</button>
+    <button id="timeBtn" title="切換時間（N）">時間 · 自動</button>
+    <button id="soundBtn" title="開關聲音（M）">聲音 · 開</button>
+    <button id="helpBtn" title="操作說明（H）">說明</button>
+    <a class="tool-link" href="archive.html" title="M0～M6 各站的存檔">歷程</a>
+  </div>
 
-    const timer = setInterval(() => {
-      if (!timerActive) return;
-      timeLeft -= 1;
-      if (countEl) countEl.textContent = timeLeft;
-      if (timeLeft <= 0) {
-        clearInterval(timer);
-        window.location.href = './m5-habitat/';
-      }
-    }, 1000);
+  <ul id="log" class="ui" aria-live="polite"></ul>
 
-    hintEl.addEventListener('click', () => {
-      timerActive = false;
-      hintEl.textContent = '已取消自動跳轉，可隨意點選下方連結';
-      hintEl.style.opacity = '0.9';
-      hintEl.style.color = '#ffe6a8';
-    });
-  </script>
+  <aside id="designer" class="ui" hidden aria-label="孵育新生物">
+    <header>
+      <h2>孵育一隻新的樹醫</h2>
+      <p>雲霧般的身體是牠們天生的樣子；顏色、表情、聲音和個性，由你決定。</p>
+    </header>
+    <div class="d-body">
+      <div class="field">
+        <label for="dName">名字</label>
+        <input id="dName" type="text" maxlength="8" autocomplete="off" spellcheck="false">
+        <button id="dNameRand" type="button" title="換一個名字">換</button>
+      </div>
+      <div class="field">
+        <label for="dCreator">設計者</label>
+        <input id="dCreator" type="text" maxlength="12" autocomplete="off" placeholder="你的名字或暱稱">
+      </div>
+      <fieldset><legend>身體的顏色</legend><div class="swatches" id="dBody"></div></fieldset>
+      <fieldset><legend>核心的光</legend><div class="swatches" id="dCore"></div></fieldset>
+      <fieldset><legend>眼睛</legend><div class="chips" id="dEyes"></div></fieldset>
+      <fieldset><legend>嘴巴</legend><div class="chips" id="dMouth"></div></fieldset>
+      <fieldset><legend>腮紅</legend><div class="chips" id="dBlush"></div></fieldset>
+      <fieldset>
+        <legend>聲音 <small>選了就會試聽，也可以點預覽中的牠</small></legend>
+        <div class="chips" id="dVoice"></div>
+        <div class="range"><span>低</span><input type="range" id="dPitch" min="-6" max="6" step="1" value="0" aria-label="音高"><span>高</span></div>
+      </fieldset>
+      <fieldset><legend>個性</legend><div class="chips" id="dTrait"></div><p id="dTraitDesc" class="note"></p></fieldset>
+    </div>
+    <footer>
+      <p id="dNote" class="note"></p>
+      <div class="d-actions">
+        <button id="dRandom" type="button">隨機</button>
+        <button id="dCancel" type="button">取消</button>
+        <button id="dHatch" type="button" class="primary">孵化</button>
+      </div>
+    </footer>
+  </aside>
+
+  <section id="card" class="ui" hidden aria-live="polite">
+    <header>
+      <span id="cName"></span>
+      <span id="cTrait"></span>
+      <button id="cClose" title="放開，回到自由觀察（Esc）" aria-label="放開">×</button>
+    </header>
+    <p id="cStatus"></p>
+    <div class="meter"><span id="cEnLabel">核心光</span><div class="bar"><i id="cEn"></i></div></div>
+    <div class="meter" id="cHydRow"><span>水分</span><div class="bar"><i id="cHyd"></i></div></div>
+    <p id="cMeta"></p>
+    <footer>
+      <button id="cPrev" title="上一隻（Shift+Tab）" aria-label="上一隻">‹</button>
+      <span id="cMode"></span>
+      <button id="cFace" title="讓牠轉過來看你（F）">看我</button>
+      <button id="cNext" title="下一隻（Tab）" aria-label="下一隻">›</button>
+    </footer>
+  </section>
+
+  <div id="hint" class="ui"></div>
+
+  <div id="pad" class="ui" aria-label="移動">
+    <button class="up" data-move="f" aria-label="前進">▲</button>
+    <button class="lf" data-move="l" aria-label="左">◀</button>
+    <button class="rt" data-move="r" aria-label="右">▶</button>
+    <button class="dn" data-move="b" aria-label="後退">▼</button>
+    <button class="rise" data-move="u" aria-label="上升">升</button>
+    <button class="sink" data-move="d" aria-label="下降">降</button>
+  </div>
+
+  <div id="intro" class="ui" hidden>
+    <article>
+      <h2>晶靈樹醫的森林</h2>
+      <p class="sub">人類消失五千年後 · 巨木林下的清溪苔地</p>
+      <p class="lead">林冠把陽光濾成柔和的綠，只在葉子的縫隙間落下金色的光斑。母樹腳下住著幾隻像雲一樣飄浮的小生物，牠們替樹清除真菌、用光換取蜜露。你可以在林間走走，也可以挑一隻，陪牠飛一段。</p>
+      <dl>
+        <dt>看</dt><dd>拖曳畫面轉視角，滾輪拉近拉遠</dd>
+        <dt>走</dt><dd><kbd>W</kbd> <kbd>S</kbd> 前後、<kbd>A</kbd> <kbd>D</kbd> 或 <kbd>←</kbd> <kbd>→</kbd> 左右、<kbd>↑</kbd> <kbd>↓</kbd> 升降</dd>
+        <dt>觀察</dt><dd>點一隻生物，鏡頭會跟著牠，左下出現牠的觀察卡</dd>
+        <dt>陪牠飛</dt><dd>選了牠之後，同樣的按鍵就變成帶著牠飛；放開幾秒牠會回去過自己的生活</dd>
+        <dt>摸摸牠</dt><dd>再點牠一下；連點三下牠會開心地翻滾</dd>
+        <dt>餵食</dt><dd>點母樹上的菇，最近的一隻會飛去吃；口渴的時候帶牠去溪面</dd>
+        <dt>落木</dt><dd>大地偶爾會震動，林冠的枝幹會斷落。地上出現影子就快帶牠飛開（<kbd>Q</kbd> 可以自己搖一次）</dd>
+        <dt>重生</dt><dd>散成霧的生物，晶核會被母樹的菌絲接回根洞，在露卵裡重新凝聚。點露卵可以分光給牠</dd>
+        <dt>放開</dt><dd>點空地、按 <kbd>Esc</kbd>，或卡片右上的 ×</dd>
+        <dt>孵育</dt><dd>右上「孵育新生物」：設計一隻你自己的樹醫，牠會從母樹根洞的露卵裡孵出來</dd>
+        <dt>其他</dt><dd><kbd>N</kbd> 切換時間 · <kbd>M</kbd> 聲音開關 · <kbd>Tab</kbd> 換一隻 · <kbd>R</kbd> 回到起點 · <kbd>H</kbd> 再看一次說明</dd>
+      </dl>
+      <button id="introGo">走進森林</button>
+    </article>
+  </div>
+
+  <script src="forest/p5.min.js" onerror="this.onerror=null;this.src='https://cdn.jsdelivr.net/npm/p5@1.9.4/lib/p5.min.js';"></script>
+  <script src="forest/world.js"></script>
+  <script src="forest/voice.js"></script>
+  <script src="forest/creature.js"></script>
+  <script src="forest/designer.js"></script>
+  <script src="forest/life.js"></script>
+  <script src="forest/sketch.js"></script>
 </body>
 </html>

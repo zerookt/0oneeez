@@ -1,6 +1,6 @@
 # 我的作品集：物件導向程式設計
 
-> 🎮 **作品線上直接遊玩**：<https://zerookt.github.io/0oneeez/>（最新進度：M4 晶靈樹醫的森林）
+> 🎮 **作品線上直接遊玩**：<https://zerookt.github.io/0oneeez/>（永遠是最新版本的森林）　各站存檔：<https://zerookt.github.io/0oneeez/archive.html>
 > 這是你整學期的作品集 repo：後未來動物園 M0 到 M6 七站的作品、你的 AI 工作流、你的成長紀錄，全部在這裡累積。
 > 課程頁：<https://course.interaction.tw/oop/>（每週進度、各站步驟與截止時間都在課程頁）
 
@@ -14,6 +14,20 @@
 6. 做完回到 GitHub Desktop：左下角寫一句這次做了什麼，按藍色的 **Commit** 按鈕，再按上方的 **Push origin**，交上去的才算數
 
 已經在用 Claude 或 ChatGPT 的同學，第 3 步可以改裝 Claude Code 或 Codex，指令也在課程頁「開工準備」。
+
+## 網站怎麼更新（不綁在某一站）
+
+網站首頁 <https://zerookt.github.io/0oneeez/> 就是森林本身，永遠顯示最新版本：
+
+```
+index.html     ← 網站首頁＝森林的頁面
+forest/        ← 森林的程式（world.js、creature.js、sketch.js……）＝「活的」版本，平常都改這裡
+archive.html   ← 歷程存檔頁，連到 m0～m6 各站
+```
+
+- **平常改作品**：改 `forest/` 裡的檔案（或 `index.html`），commit → push，等一兩分鐘網站就更新。
+- **交某一站作業時**：把 `forest/` 的檔案複製一份到那一站的資料夾（例如 `m6-zoo/`），那一份就是當時的存檔，之後不再動它。
+- 各站資料夾的 `index.html` 載入的是自己資料夾裡的程式，所以改 `forest/` 不會影響已經交出去的作業。
 
 ## 這個 repo 的結構
 

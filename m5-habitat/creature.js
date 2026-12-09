@@ -50,14 +50,43 @@ class Creature {
     this.greetT = 0;
     this.ph = random(TWO_PI);
     this.wanderAng = random(TWO_PI);
+
+    // ★ M5：訪客可以自訂的部分。預設值＝皮皮原本的樣子，所以原本的五隻長相不變。
+    //   eyes：round 圓圓／big 水汪汪／smile 彎彎笑／sleepy 瞇瞇／dot 豆豆
+    //   mouth：smile 小微笑／o 圓圓／cat 貓嘴／none 不用嘴
+    //   blush：腮紅顏色，null＝不要腮紅
+    this.face = { eyes: 'round', mouth: 'smile', blush: [255, 155, 175], ...(cfg.face || {}) };
+    this.voice = { kind: 'chime', pitch: 0, ...(cfg.voice || {}) };
+
+    // ★ M5：從露卵孵化。hatchT > 0 表示還在卵裡；grow 是剛孵出來時的體型比例，會慢慢長回 1
+    this.hatchT = cfg.hatchT || 0;
+    this.hatchTotal = this.hatchT || 1;
+    this.grow = this.hatchT > 0 ? 0.55 : 1;
+  }
+
+  // 破卵而出
+  hatch() {
+    this.react = 60;
+    this.vy = -2.2;
+    for (let i = 0; i < 26; i++) {
+      const a = random(TWO_PI), s = random(0.6, 2.2);
+      sparks.push({
+        x: this.x, y: this.y, z: this.z,
+        vx: Math.cos(a) * s, vy: random(-2.2, -0.3), vz: Math.sin(a) * s,
+        life: 1.1, r: random(1.4, 2.8), c: random() < 0.6 ? [...this.coreColor] : [235, 245, 240]
+      });
+    }
+    speak(this, 'wake');
   }
 
   // 互動者輕撫生物
   pet() {
+    if (this.hatchT > 0) return;
     this.react = 72;
     this.glow = min(1.3, this.glowPower + 0.3);
     this.pets = (frameCount - this.petT < 80) ? this.pets + 1 : 1;
     this.petT = frameCount;
+    speak(this, this.pets >= 3 ? 'joy' : 'pet');
     if (this.pets >= 3) {
       this.pets = 0;
       this.spin = 48;
@@ -83,6 +112,15 @@ class Creature {
   }
 
   update(all, isManual, guideVec) {
+    // 還在露卵裡：不動，等時間到破卵
+    if (this.hatchT > 0) {
+      this.hatchT--;
+      this.vx = this.vy = this.vz = 0;
+      if (this.hatchT === 0) this.hatch();
+      return;
+    }
+    if (this.grow < 1) this.grow = min(1, this.grow + 0.0025);
+
     // 能量緩慢消耗
     const speedNow = Math.hypot(this.vx, this.vy, this.vz);
     this.en = max(0, this.en - (0.00003 + min(8, speedNow) * 0.000008));
@@ -115,7 +153,7 @@ class Creature {
       // 尋覓鄰近同伴（社交互動）
       let nearest = null, nearestD = 1e9;
       for (const other of all) {
-        if (other === this) continue;
+        if (other === this || other.hatchT > 0) continue; // 還在卵裡的不算
         const dx = other.x - this.x;
         const dy = other.y - this.y;
         const dz = other.z - this.z;
@@ -161,6 +199,7 @@ class Creature {
               this.greetT = 90;
               this.react = 60;
               this.vy -= 1.8;
+              speak(this, 'greet', 0.6);
               sparks.push({ x: this.x, y: this.y, z: this.z, vx: 0, vy: -1.2, vz: 0, life: 1, r: 2.2, c: [...this.coreColor] });
             }
           } else {
@@ -179,6 +218,7 @@ class Creature {
             az += ((nearest.z - this.z) / nearestD) * 0.24;
             if (nearestD < 105 && frameCount % 90 === 0) {
               this.react = 42;
+              speak(this, 'greet', 0.5);
               flow.push({ x: this.x, y: this.y, z: this.z, target: nearest, c: [...this.coreColor] });
             }
           } else {
@@ -343,7 +383,76 @@ class Creature {
     ];
   }
 
+  // 平常（沒有特別情緒時）的眼睛：依設計者選的樣式畫
+  drawCalmEye(s, lookX, lookY) {
+    const st = this.face.eyes;
+    if (st === 'smile') { rotateZ(s * -0.22); scale(1.35, 0.28, 1); fill(36, 40, 50); sphere(1.25, 6, 5); return; }
+    if (st === 'sleepy') { scale(1.25, 0.5, 1); fill(36, 40, 50); sphere(1.2, 7, 5); return; }
+    if (st === 'dot') { fill(30, 34, 44); sphere(0.85, 6, 5); return; }
+    const big = st === 'big';
+    scale(big ? 1.3 : 1.05, big ? 1.55 : 1.2, 1);
+    fill(32, 36, 46);
+    sphere(1.24, 7, 6);
+    if (this.en > 0.08) {
+      push();
+      translate(s * 0.36 + lookX * 0.35, -0.4 + lookY * 0.35, 0.94);
+      fill(255, 255, 255, 240);
+      sphere(0.4, 5, 4);
+      pop();
+      if (big) {
+        push();
+        translate(-s * 0.4, 0.45, 0.9);
+        fill(255, 255, 255, 200);
+        sphere(0.22, 4, 3);
+        pop();
+      }
+    }
+  }
+
+  // 嘴巴：開心、受驚時的表情優先，平常依設計者選的樣式
+  drawMouth(happy, shocked) {
+    const st = this.face.mouth;
+    if (st === 'none') return; // M2 設定：牠其實用體表吸收養分，不一定需要嘴
+    push();
+    translate(0, 4.1, 12.6);
+    if (happy) { scale(1.7, 1.3, 0.45); fill(235, 105, 130); sphere(1.1, 6, 5); }
+    else if (shocked) { scale(1.1, 1.2, 0.5); fill(195, 95, 115); sphere(0.9, 6, 5); }
+    else if (st === 'o') { scale(0.9, 1.05, 0.45); fill(205, 105, 125); sphere(0.85, 6, 5); }
+    else if (st === 'cat') {
+      for (const s of [-1, 1]) {
+        push();
+        translate(s * 0.85, 0, 0);
+        scale(1, 0.62, 0.4);
+        fill(215, 115, 135);
+        sphere(0.82, 6, 4);
+        pop();
+      }
+    } else { scale(1.4, 0.55, 0.4); fill(220, 120, 140); sphere(0.95, 5, 4); }
+    pop();
+  }
+
+  // 透明的露卵（M2：直徑約 3 公分的透明晶球，卵內有微弱的金光）。p＝0→1 的孵化進度
+  renderEgg(p) {
+    push();
+    translate(this.x, this.y, this.z);
+    drawingContext.depthMask(false);
+    const wob = 1 + (0.03 + p * 0.05) * Math.sin(frameCount * (0.06 + p * 0.3));
+    const r = 15 * this.size * wob;
+    fill(228, 238, 234, 80);
+    sphere(r, 16, 12);
+    blendMode(ADD);
+    const cc = this.coreColor, k = 0.2 + 0.8 * p;
+    fill(cc[0], cc[1], cc[2], 55 * k);
+    sphere(r * 0.6, 12, 8);
+    fill(cc[0], cc[1], cc[2], 140 * k);
+    sphere(r * 0.2 * (1 + 0.15 * Math.sin(frameCount * 0.12)), 8, 6);
+    blendMode(BLEND);
+    drawingContext.depthMask(true);
+    pop();
+  }
+
   render() {
+    if (this.hatchT > 0) { this.renderEgg(1 - this.hatchT / this.hatchTotal); return; }
     const c = this.curl;
     const spd = min(Math.hypot(this.vx, this.vy, this.vz) / 6, 1);
     const T = frameCount;
@@ -374,7 +483,7 @@ class Creature {
     rotateZ(this.roll + (this.spin > 0 ? (1 - this.spin / 48) * TWO_PI : 0));
 
     const breatheAmp = isExhausted ? 0.018 : 0.04;
-    const sc = this.size * bounce * (1 - 0.2 * c);
+    const sc = this.size * this.grow * bounce * (1 - 0.2 * c);
     scale(
       sc * (1 + 0.04 * Math.sin(T * 0.9) * c),
       sc * (1 + breatheAmp * Math.sin(T * 0.05 + this.ph)),
@@ -461,31 +570,23 @@ class Creature {
       } else if (blink || this.en < 0.25) {
         scale(1.2, this.en < 0.25 ? 0.36 : 0.18, 1); fill(36, 40, 50); sphere(1.2, 6, 5);
       } else {
-        scale(1.05, 1.2, 1); fill(32, 36, 46); sphere(1.24, 7, 6);
-        if (this.en > 0.08) {
-          push();
-          translate(s * 0.36 + lookX * 0.35, -0.4 + lookY * 0.35, 0.94);
-          fill(255, 255, 255, 240);
-          sphere(0.4, 5, 4);
-          pop();
-        }
+        this.drawCalmEye(s, lookX, lookY);
       }
       pop();
 
-      push();
-      translate(s * 8.2, 3.1, 8.6);
-      scale(happy ? 1.35 : 1, 0.65, 0.35);
-      fill(255, happy ? 135 : 155, 175, happy ? 240 : 170);
-      sphere(2.8, 6, 5);
-      pop();
+      // 腮紅（顏色由設計者決定，null＝沒有腮紅）
+      const bl = this.face.blush;
+      if (bl) {
+        push();
+        translate(s * 8.2, 3.1, 8.6);
+        scale(happy ? 1.35 : 1, 0.65, 0.35);
+        fill(bl[0], max(0, bl[1] - (happy ? 20 : 0)), bl[2], happy ? 240 : 170);
+        sphere(2.8, 6, 5);
+        pop();
+      }
     }
 
-    push();
-    translate(0, 4.1, 12.6);
-    if (happy) { scale(1.7, 1.3, 0.45); fill(235, 105, 130); sphere(1.1, 6, 5); }
-    else if (isShocked) { scale(1.1, 1.2, 0.5); fill(195, 95, 115); sphere(0.9, 6, 5); }
-    else { scale(1.4, 0.55, 0.4); fill(220, 120, 140); sphere(0.95, 5, 4); }
-    pop();
+    this.drawMouth(happy, isShocked);
 
     // 正中心發光核心＋層層光暈
     const gr = 1 + 0.06 * Math.sin(T * 0.07 + this.ph);

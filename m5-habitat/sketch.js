@@ -50,7 +50,7 @@ const ui = {
   phase: $('phase'), fps: $('fps'), hint: $('hint'),
   card: $('card'), cName: $('cName'), cTrait: $('cTrait'), cStatus: $('cStatus'),
   cEn: $('cEn'), cMeta: $('cMeta'), cMode: $('cMode'),
-  timeBtn: $('timeBtn'), helpBtn: $('helpBtn'), intro: $('intro')
+  timeBtn: $('timeBtn'), helpBtn: $('helpBtn'), soundBtn: $('soundBtn'), intro: $('intro')
 };
 
 function getSelectedCreature() {
@@ -62,6 +62,7 @@ function isGuiding() {
 
 // 用白話描述這隻生物「現在在做什麼」，讓觀眾看得懂牠的天性
 function whatIsItDoing(c) {
+  if (c.hatchT > 0) return '還在露卵裡，快要孵出來了';
   if (globalQuakeT > 0) return '地在震動，牠把自己縮成一顆果凍球';
   if (isGuiding() && c.id === selectedId) return '正跟著你的方向飛';
   if (c.en <= 0.05) return '光快熄了，幾乎沒有力氣動';
@@ -102,7 +103,9 @@ function setHint() {
   const sel = getSelectedCreature();
   const touch = matchMedia('(pointer: coarse)').matches;
   let t;
-  if (sel) {
+  if (designerOpen) {
+    t = touch ? '點預覽中的牠可以聽牠的聲音 · 拖曳轉個角度看看' : '點預覽中的牠可以聽牠的聲音 · 拖曳畫面轉個角度看看 · Esc 取消';
+  } else if (sel) {
     t = touch
       ? '用右下方向鍵帶牠飛 · 再點牠一下＝摸摸牠 · 點空地＝放開'
       : 'W S 前後 · A D／← → 左右 · ↑ ↓ 升降 · 再點牠＝摸摸牠 · Esc 放開';
@@ -145,6 +148,28 @@ function showIntro(show, remember = true) {
   }
 }
 
+// 森林日誌：右下角出現一行字，過一陣子淡出
+function logEvent(text) {
+  const box = $('log');
+  if (!box) return;
+  const li = document.createElement('li');
+  const when = document.createElement('span');
+  when.textContent = night > 0.75 ? '夜' : night > 0.25 ? '黃昏' : '白晝';
+  li.appendChild(when);
+  li.appendChild(document.createTextNode(' ' + text));
+  box.prepend(li);
+  while (box.children.length > 4) box.lastChild.remove();
+  setTimeout(() => li.classList.add('fade'), 14000);
+  setTimeout(() => li.remove(), 16000);
+}
+
+function toggleSound() {
+  Voice.on = !Voice.on;
+  ui.soundBtn.textContent = Voice.on ? '聲音 · 開' : '聲音 · 關';
+  ui.soundBtn.classList.toggle('on', !Voice.on);
+  if (Voice.on) audioReady();
+}
+
 function resetView() {
   selectCreature(null);
   ({ tx, ty, tz, yaw, pitch, camD } = VIEW0);
@@ -156,6 +181,7 @@ $('cPrev').addEventListener('click', () => cycleCreature(-1));
 $('cNext').addEventListener('click', () => cycleCreature(1));
 $('cFace').addEventListener('click', toggleFace);
 ui.timeBtn.addEventListener('click', cycleTime);
+ui.soundBtn.addEventListener('click', toggleSound);
 ui.helpBtn.addEventListener('click', () => showIntro(ui.intro.hidden));
 $('introGo').addEventListener('click', () => showIntro(false));
 
@@ -186,13 +212,15 @@ function setup() {
 
   // 森林原本就住著的五隻
   const seeds = [
-    { id: 1, name: '皮皮 Pippa', bodyColor: [248, 245, 234], coreColor: [255, 206, 110], glowPower: 1.0, size: 0.95, trait: 'curious', home: { x: 255, y: -125, z: 110 } },
-    { id: 2, name: '暮暮', bodyColor: [242, 236, 224], coreColor: [255, 185, 90], glowPower: 0.85, size: 0.78, trait: 'sleepy', home: { x: -145, y: -65, z: -155 } },
-    { id: 3, name: '瀾瀾', bodyColor: [232, 246, 250], coreColor: [110, 215, 255], glowPower: 1.0, size: 0.80, trait: 'guide', home: { x: cx(240), y: -38, z: 240 } },
-    { id: 4, name: '苗苗', bodyColor: [236, 248, 238], coreColor: [115, 245, 165], glowPower: 0.95, size: 0.74, trait: 'healer', home: { x: Math.cos(PI * 0.75) * (R + 36), y: -185, z: Math.sin(PI * 0.75) * (R + 36) } },
-    { id: 5, name: '幽幽', bodyColor: [244, 240, 248], coreColor: [235, 215, 255], glowPower: 0.85, size: 0.68, trait: 'shy', home: { x: R + 75, y: -32, z: 50 } }
+    { id: 1, name: '皮皮 Pippa', bodyColor: [248, 245, 234], coreColor: [255, 206, 110], glowPower: 1.0, size: 0.95, trait: 'curious', home: { x: 255, y: -125, z: 110 }, voice: { kind: 'chime', pitch: 0 } },
+    { id: 2, name: '暮暮', bodyColor: [242, 236, 224], coreColor: [255, 185, 90], glowPower: 0.85, size: 0.78, trait: 'sleepy', home: { x: -145, y: -65, z: -155 }, voice: { kind: 'coo', pitch: -2 } },
+    { id: 3, name: '瀾瀾', bodyColor: [232, 246, 250], coreColor: [110, 215, 255], glowPower: 1.0, size: 0.80, trait: 'guide', home: { x: cx(240), y: -38, z: 240 }, voice: { kind: 'drop', pitch: 2 } },
+    { id: 4, name: '苗苗', bodyColor: [236, 248, 238], coreColor: [115, 245, 165], glowPower: 0.95, size: 0.74, trait: 'healer', home: { x: Math.cos(PI * 0.75) * (R + 36), y: -185, z: Math.sin(PI * 0.75) * (R + 36) }, voice: { kind: 'bubble', pitch: 0 } },
+    { id: 5, name: '幽幽', bodyColor: [244, 240, 248], coreColor: [235, 215, 255], glowPower: 0.85, size: 0.68, trait: 'shy', home: { x: R + 75, y: -32, z: 50 }, voice: { kind: 'chirp', pitch: 3 } }
   ];
   for (const cfg of seeds) creatures.push(new Creature({ creator: '原始森林', ...cfg }));
+  restoreGuests();  // 把之前訪客孵化的生物放回森林
+  initDesignerUI();
 
   let seen = false;
   try { seen = !!localStorage.getItem('pippa-intro-seen'); } catch (e) {}
@@ -204,6 +232,8 @@ function setup() {
     showIntro(false, false);
     selectCreature(creatures.find((c) => c.id === +selQ[1]) || null);
   }
+  // 網址加 ?design 會直接打開孵育介面
+  if (/design/.test(location.search)) { showIntro(false, false); openDesigner(); }
   refreshCard();
 }
 
@@ -226,7 +256,9 @@ function readInput() {
 function updateWorld() {
   if (globalQuakeT > 0) globalQuakeT--;
 
-  const input = ui.intro.hidden ? readInput() : null;
+  updateDesigner();
+  // 說明頁開著、正在設計、或正在輸入名字時，按鍵不拿來移動
+  const input = ui.intro.hidden && !designerOpen && !isTyping() ? readInput() : null;
   const sel = getSelectedCreature();
   if (sel && input) guideUntil = frameCount + 150; // 放開按鍵約 2.5 秒後，牠回去過自己的生活
   const guiding = sel && frameCount < guideUntil;
@@ -242,7 +274,9 @@ function updateWorld() {
   }
   for (const d of drops) d.s = min(1, d.s + 0.0012);
 
-  if (sel) {
+  if (designerOpen) {
+    // 設計中：鏡頭交給 updateDesigner()
+  } else if (sel) {
     // 有選生物：鏡頭跟著牠
     tx = lerp(tx, sel.x, 0.08);
     ty = lerp(ty, sel.y, 0.08);
@@ -294,6 +328,7 @@ function draw() {
 
   lights3();
   for (const c of creatures) c.render();
+  if (designerOpen && draft) draft.render();
 
   drawFog();
 
@@ -315,10 +350,10 @@ function screenRay(sx, sy) {
   return f.copy().add(r.mult(nx * th * width / height)).add(d.mult(ny * th)).normalize();
 }
 
-function creatureHit(sx, sy) {
+function creatureHit(sx, sy, list = creatures) {
   const ray = screenRay(sx, sy);
   let best = null, bd = 1e9;
-  for (const c of creatures) {
+  for (const c of list) {
     const ox = c.x - ex, oy = c.y - ey, oz = c.z - ez;
     const t = ox * ray.x + oy * ray.y + oz * ray.z;
     if (t <= 0) continue;
@@ -388,6 +423,11 @@ function quake() {
 
 // 點一下（不是拖曳）時要做的事
 function handleTap(sx, sy) {
+  audioReady(); // 第一次點畫面時把聲音打開（瀏覽器規定要使用者先互動）
+  if (designerOpen) {
+    if (draft && creatureHit(sx, sy, [draft])) draft.pet();
+    return;
+  }
   const hitC = creatureHit(sx, sy);
   if (hitC) {
     if (hitC.id === selectedId) hitC.pet();  // 已經在看牠了：摸摸牠
@@ -467,12 +507,27 @@ function touchEnded(ev) {
   return false;
 }
 
+function isTyping() {
+  const a = document.activeElement;
+  return !!a && (a.tagName === 'INPUT' && a.type === 'text');
+}
+
 function keyPressed() {
+  if (isTyping()) {
+    if (keyCode === ESCAPE) document.activeElement.blur();
+    return; // 正在輸入名字：不要觸發快捷鍵
+  }
+  if (designerOpen) {
+    if (keyCode === ESCAPE) { closeDesigner(true); return false; }
+    return;
+  }
   if (!ui.intro.hidden) {
     if (keyCode === ESCAPE || keyCode === ENTER || key === ' ') { showIntro(false); return false; }
     return;
   }
   if (key === 'n' || key === 'N') { cycleTime(); return false; }
+  if (key === 'm' || key === 'M') { toggleSound(); return false; }
+  if (key === 'b' || key === 'B') { openDesigner(); return false; }
   if (key === 'f' || key === 'F') { toggleFace(); return false; }
   if (key === 'q' || key === 'Q') { quake(); return false; }
   if (key === 'r' || key === 'R') { resetView(); return false; }

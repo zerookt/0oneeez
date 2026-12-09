@@ -119,7 +119,7 @@ function lights3() {
   directionalLight(mixNight(34, 40, 10), mixNight(48, 36, 22), mixNight(34, 34, 26), 0, -1, 0);
 
   // 被觀察的生物（或第一隻）用自己的核心光照亮四周
-  const lit = (typeof getSelectedCreature === 'function' && getSelectedCreature()) || creatures[0];
+  const lit = (designerOpen && draft) || getSelectedCreature() || creatures[0];
   if (lit && lit.glow > 0.06) {
     const pl = constrain(lit.glow, 0, 1);
     lightFalloff(1, 0.0038, 0.000028);
@@ -241,6 +241,10 @@ function buildWorld() {
   fernGeom = buildGeometry(buildFerns); fernGeom.computeNormals();
   ringGeom = buildGeometry(buildDistantTrunks);
   nestGeom = buildGeometry(buildNest);
+
+  // 森林的地形用固定的亂數種子，每次打開都一樣；
+  // 但生物的生活（新生物住哪、落木掉哪）要每次都不同，所以這裡換回真正的亂數。
+  randomSeed(Math.floor(Math.random() * 1e9));
 }
 
 // ============================================================================

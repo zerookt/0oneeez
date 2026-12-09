@@ -58,6 +58,23 @@ function groundY(x, z) {
 
 const onStream = (x, z, pad = 0) => Math.abs(x - cx(z)) < hw(z) + pad;
 
+// 光柱目前的斜度與強度（drawAtmosphere 每幀更新），生物用它判斷自己有沒有被曬到
+const shaft = { offX: 0, offZ: 0, k: 0 };
+
+// 這個位置被光柱照到的程度 0～1（白天才有；M1：移動光斑會造成局部脫水）
+function sunExposure(x, y, z) {
+  if (shaft.k < 0.05) return 0;
+  const s = constrain((y - CANOPY_Y) / -CANOPY_Y, 0, 1);
+  let best = 0;
+  for (const g of canopyGaps) {
+    const px = g.x + shaft.offX * s, pz = g.z + shaft.offZ * s;
+    const rad = g.w * 0.5 * (1 + s * 0.5);
+    const d = Math.hypot(x - px, z - pz);
+    if (d < rad) best = Math.max(best, 1 - d / rad);
+  }
+  return best * shaft.k;
+}
+
 // ============================================================================
 // 光線與空氣：白天／黃昏／夜晚三段插值
 // ============================================================================
@@ -1025,6 +1042,7 @@ function drawAtmosphere() {
   const hl = Math.hypot(dx, dz) / dy;
   if (hl > tanMax) { dx *= tanMax / hl; dz *= tanMax / hl; }
   const offX = (dx / dy) * -CANOPY_Y, offZ = (dz / dy) * -CANOPY_Y;
+  shaft.offX = offX; shaft.offZ = offZ; shaft.k = useMoon ? 0 : (1 - night) * up;
   const tone = useMoon ? [150, 180, 255] : [mixNight(255, 255, 255), mixNight(226, 170, 200), mixNight(160, 110, 255)];
 
   if (beamK > 0.01) {

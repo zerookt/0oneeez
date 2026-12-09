@@ -128,14 +128,18 @@
     <h1>晶靈樹醫 Pippa</h1>
     <p class="desc">國立清華大學 科技藝術「物件導向程式設計與創作」</p>
     
-    <a id="enterBtn" class="primary-btn" href="./m4-population/">🌿 進入最新進度：M4 晶靈樹醫的森林</a>
+    <a id="enterBtn" class="primary-btn" href="./m5-habitat/">🌿 進入最新進度：M5 母樹林・清溪苔地</a>
     <div class="timer-hint" id="timerHint">（<span id="countdown">4</span> 秒後自動跳轉，點擊取消）</div>
 
     <div class="links-title">歷程作品存檔</div>
     <div class="milestones">
-      <a class="m-item" href="./m4-population/">
-        <span>🌲 M4 族群：有機森林重塑（開發中）</span>
+      <a class="m-item" href="./m5-habitat/">
+        <span>🌳 M5 棲地：孵育、落木與重生</span>
         <span class="m-tag">最新遊玩</span>
+      </a>
+      <a class="m-item" href="./m4-population/">
+        <span>🌲 M4 族群：有機森林重塑</span>
+        <span class="m-tag">作業存檔</span>
       </a>
       <a class="m-item" href="./m3-creature/">
         <span>🌿 M3 個體：晶靈樹醫的森林</span>
@@ -168,7 +172,7 @@
       if (countEl) countEl.textContent = timeLeft;
       if (timeLeft <= 0) {
         clearInterval(timer);
-        window.location.href = './m4-population/';
+        window.location.href = './m5-habitat/';
       }
     }, 1000);
 

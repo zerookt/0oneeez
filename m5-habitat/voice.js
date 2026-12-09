@@ -12,11 +12,15 @@ const VOICES = {
   drop:   { label: '水滴', base: 820, gap: 0.13 }
 };
 
-const Voice = { ctx: null, out: null, on: true };
+const Voice = { ctx: null, out: null, on: true, unlocked: false };
 
-// 瀏覽器規定：要等使用者點過畫面，聲音才能開始播放
+// 瀏覽器規定：要等使用者點過畫面或按過鍵，聲音才能開始播放
+for (const ev of ['pointerdown', 'keydown', 'touchstart']) {
+  window.addEventListener(ev, () => { Voice.unlocked = true; audioReady(); }, { once: true, passive: true });
+}
+
 function audioReady() {
-  if (!Voice.on) return false;
+  if (!Voice.on || !Voice.unlocked) return false;
   if (!Voice.ctx) {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return false;

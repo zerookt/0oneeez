@@ -105,7 +105,7 @@
 
     /* 右下：森林日誌 */
     #log {
-      position: fixed; right: 18px; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); z-index: 4;
+      position: fixed; right: 18px; bottom: calc(48px + env(safe-area-inset-bottom, 0px)); z-index: 4;
       margin: 0; padding: 0; list-style: none; pointer-events: none;
       display: flex; flex-direction: column; align-items: flex-end; gap: 4px;
       max-width: min(360px, calc(100vw - 36px));
@@ -270,7 +270,8 @@
       <button id="cClose" title="放開，回到自由觀察（Esc）" aria-label="放開">×</button>
     </header>
     <p id="cStatus"></p>
-    <div class="meter"><span>核心光</span><div class="bar"><i id="cEn"></i></div></div>
+    <div class="meter"><span id="cEnLabel">核心光</span><div class="bar"><i id="cEn"></i></div></div>
+    <div class="meter" id="cHydRow"><span>水分</span><div class="bar"><i id="cHyd"></i></div></div>
     <p id="cMeta"></p>
     <footer>
       <button id="cPrev" title="上一隻（Shift+Tab）" aria-label="上一隻">‹</button>
@@ -302,7 +303,9 @@
         <dt>觀察</dt><dd>點一隻生物，鏡頭會跟著牠，左下出現牠的觀察卡</dd>
         <dt>陪牠飛</dt><dd>選了牠之後，同樣的按鍵就變成帶著牠飛；放開幾秒牠會回去過自己的生活</dd>
         <dt>摸摸牠</dt><dd>再點牠一下；連點三下牠會開心地翻滾</dd>
-        <dt>餵食</dt><dd>點母樹上的菇，最近的一隻會飛去吃</dd>
+        <dt>餵食</dt><dd>點母樹上的菇，最近的一隻會飛去吃；口渴的時候帶牠去溪面</dd>
+        <dt>落木</dt><dd>大地偶爾會震動，林冠的枝幹會斷落。地上出現影子就快帶牠飛開（<kbd>Q</kbd> 可以自己搖一次）</dd>
+        <dt>重生</dt><dd>散成霧的生物，晶核會被母樹的菌絲接回根洞，在露卵裡重新凝聚。點露卵可以分光給牠</dd>
         <dt>放開</dt><dd>點空地、按 <kbd>Esc</kbd>，或卡片右上的 ×</dd>
         <dt>孵育</dt><dd>右上「孵育新生物」：設計一隻你自己的樹醫，牠會從母樹根洞的露卵裡孵出來</dd>
         <dt>其他</dt><dd><kbd>N</kbd> 切換時間 · <kbd>M</kbd> 聲音開關 · <kbd>Tab</kbd> 換一隻 · <kbd>R</kbd> 回到起點 · <kbd>H</kbd> 再看一次說明</dd>
@@ -316,6 +319,7 @@
   <script src="voice.js"></script>
   <script src="creature.js"></script>
   <script src="designer.js"></script>
+  <script src="life.js"></script>
   <script src="sketch.js"></script>
 </body>
 </html>

@@ -257,7 +257,7 @@ function hatchDraft() {
   while (guests.length >= MAX_GUESTS) {
     const old = guests.shift();
     const idx = creatures.findIndex((c) => c.id === old.id);
-    if (idx >= 0) creatures.splice(idx, 1);
+    if (idx >= 0) { releaseNestSlot(creatures[idx]); creatures.splice(idx, 1); }
     logEvent(`${old.name} 順著溪流遠行了`);
   }
 
@@ -274,7 +274,9 @@ function hatchDraft() {
   saveGuests(guests);
 
   // 先是一顆露卵，約 2 秒後破卵而出
-  const c = guestToCreature(g, { x: NEST.x, y: NEST.y - 14, z: NEST.z, hatchT: 120, en: 0.7 });
+  const c = guestToCreature(g, { hatchT: 120, en: 0.7 });
+  const spot = nestSlotPos(takeNestSlot(c)); // 根洞裡找一個空位，不要跟其他露卵疊在一起
+  c.x = spot.x; c.y = spot.y; c.z = spot.z;
   creatures.push(c);
   closeDesigner(false);
   dState = null;

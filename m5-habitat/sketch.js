@@ -63,8 +63,16 @@ function isGuiding() {
 // 用白話描述這隻生物「現在在做什麼」，讓觀眾看得懂牠的天性
 function whatIsItDoing(c) {
   if (c.hatchT > 0) return '還在露卵裡，快要孵出來了';
+  if (c.state === 'dying') return `${DEATH_TEXT[c.deathCause] || '散成了霧'}……`.replace(/^的/, '');
+  if (c.state === 'seed') return c.stateT <= REACH_FRAMES ? '只剩下晶核。母樹的菌絲正從根洞伸過來接牠' : '晶核正沿著菌絲，被送回母樹的根洞';
+  if (c.state === 'egg') return `在根洞的露卵裡重新凝聚（${Math.floor(c.eggP * 100)}%）· 點牠可以分一點光給牠`;
   if (globalQuakeT > 0) return '地在震動，牠把自己縮成一顆果凍球';
-  if (isGuiding() && c.id === selectedId) return '正跟著你的方向飛';
+  if (branches.some((b) => b.state === 'warn' && b.t > 0 && Math.hypot(b.x - c.x, b.z - c.z) < b.len / 2 + 40)) return '頭上有枝幹要掉下來了！快帶牠飛開';
+  if (c.dryT > 0) return '身體快乾掉了，撐不了多久';
+  if (c.starveT > 0) return '核心的光熄了，撐不了多久';
+  if (c.sun > 0.15 && c.hyd < 0.5) return '被光柱曬著，身體越來越乾';
+  if (isGuiding() && c.id === selectedId) return c.hyd < 0.3 ? '好渴……帶牠去溪面補水吧' : '正跟著你的方向飛';
+  if (c.hyd < 0.3 && c.hyd < c.en) return '好渴，正下降到溪面補水';
   if (c.en <= 0.05) return '光快熄了，幾乎沒有力氣動';
   if (c.en < 0.28) return '肚子餓了，正在找真菌吃';
   if (c.react > 0) return '被摸了一下，很開心';
@@ -72,7 +80,9 @@ function whatIsItDoing(c) {
   switch (c.trait) {
     case 'sleepy': return c.curl > 0.35 ? '縮在樹根邊打瞌睡' : '剛被叫醒，伸個懶腰';
     case 'guide': return '沿著溪流巡遊';
-    case 'healer': return creatures.some((o) => o !== c && o.en < 0.45) ? '去照顧虛弱的同伴' : '在母樹附近巡診';
+    case 'healer':
+      if (creatures.some((o) => o.state === 'egg')) return '去根洞照顧正在重生的露卵';
+      return creatures.some((o) => o !== c && o.alive && o.en < 0.45) ? '去照顧虛弱的同伴' : '在母樹附近巡診';
     case 'shy': return '在遺跡附近躲躲藏藏';
     default: return '在林間閒晃，看看有沒有誰可以打招呼';
   }
@@ -91,10 +101,25 @@ function refreshCard() {
   ui.cTrait.textContent = tr.label;
   ui.cTrait.title = tr.desc;
   ui.cStatus.textContent = whatIsItDoing(c);
-  ui.cEn.style.width = (c.en * 100).toFixed(1) + '%';
-  ui.cEn.style.background = c.en < 0.25 ? '#c9775f' : `rgb(${c.coreColor.join(',')})`;
-  ui.cMeta.textContent = `設計者：${c.creator}`;
-  ui.cMode.textContent = isGuiding() ? '你正帶著牠飛 · 放開按鍵幾秒後牠會自己生活' : '按 W A S D／方向鍵 帶牠飛';
+  const gone = !c.alive;
+  if (c.state === 'egg') {
+    // 露卵：第一條改成「凝聚」進度
+    $('cEnLabel').textContent = '凝聚';
+    ui.cEn.style.width = (c.eggP * 100).toFixed(1) + '%';
+    ui.cEn.style.background = `rgb(${c.coreColor.join(',')})`;
+  } else {
+    $('cEnLabel').textContent = '核心光';
+    const en = gone ? 0 : c.en;
+    ui.cEn.style.width = (en * 100).toFixed(1) + '%';
+    ui.cEn.style.background = en < 0.25 ? '#c9775f' : `rgb(${c.coreColor.join(',')})`;
+  }
+  $('cHydRow').hidden = gone;
+  $('cHyd').style.width = (c.hyd * 100).toFixed(1) + '%';
+  $('cHyd').style.background = c.hyd < 0.3 ? '#c9775f' : '#8fc7c9';
+  ui.cMeta.textContent = `設計者：${c.creator} · 第 ${c.lives} 生`;
+  ui.cMode.textContent = gone
+    ? '牠現在沒辦法飛'
+    : isGuiding() ? '你正帶著牠飛 · 放開按鍵幾秒後牠會自己生活' : '按 W A S D／方向鍵 帶牠飛';
   setHint();
 }
 
@@ -267,6 +292,7 @@ function updateWorld() {
     const manual = guiding && c === sel;
     c.update(creatures, manual, manual ? input : null);
   }
+  updateLife(); // 落木、地震（life.js）
 
   for (const f of fungi) {
     f.s = min(1, f.s + 0.0003);
@@ -281,6 +307,11 @@ function updateWorld() {
     tx = lerp(tx, sel.x, 0.08);
     ty = lerp(ty, sel.y, 0.08);
     tz = lerp(tz, sel.z, 0.08);
+    // 牠散成霧之後：鏡頭往下看，跟著地上的晶核與菌絲
+    if (sel.state === 'seed') {
+      camD = lerp(camD, 210, 0.03);
+      pitch = lerp(pitch, 0.62, 0.03);
+    }
   } else if (input) {
     // 沒選生物：W A S D 是在森林裡走動
     const fl = Math.hypot(tx - ex, tz - ez) || 1;
@@ -323,6 +354,7 @@ function draw() {
   drawSun();
   drawMoon();
   drawLandscape();
+  drawBranches();
   drawStream();
   drawAtmosphere();
 
@@ -398,10 +430,12 @@ function feedFungus(f) {
   f.hl = 1;
   f.s = max(0.05, f.s - 0.35);
   const p = fpos(f);
+  // 誰來吃：正在看的那隻（如果牠活著），不然就是離菇最近、還活著的那隻
   let receiver = getSelectedCreature();
-  if (!receiver && creatures.length > 0) {
-    receiver = creatures.reduce((a, b) =>
-      Math.hypot(a.x - p[0], a.y - p[1], a.z - p[2]) < Math.hypot(b.x - p[0], b.y - p[1], b.z - p[2]) ? a : b);
+  if (!receiver || !receiver.alive) {
+    const dist = (c) => Math.hypot(c.x - p[0], c.y - p[1], c.z - p[2]);
+    const living = creatures.filter((c) => c.alive);
+    receiver = living.length ? living.reduce((a, b) => (dist(a) < dist(b) ? a : b)) : null;
   }
   if (receiver) {
     receiver.en = min(1, receiver.en + 0.18);
@@ -529,7 +563,7 @@ function keyPressed() {
   if (key === 'm' || key === 'M') { toggleSound(); return false; }
   if (key === 'b' || key === 'B') { openDesigner(); return false; }
   if (key === 'f' || key === 'F') { toggleFace(); return false; }
-  if (key === 'q' || key === 'Q') { quake(); return false; }
+  if (key === 'q' || key === 'Q') { treefallQuake(); return false; }
   if (key === 'r' || key === 'R') { resetView(); return false; }
   if (key === 'h' || key === 'H' || key === '?') { showIntro(true); return false; }
   if (key === 'i' || key === 'I') {

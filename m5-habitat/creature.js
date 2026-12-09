@@ -1,4 +1,4 @@
-﻿// ============================================================================
+// ============================================================================
 // 晶靈樹醫 — 生物類別 Creature
 // 每一隻生物都是這個類別做出來的「物件」：有自己的外觀、能量、個性與行為。
 // ============================================================================
@@ -10,6 +10,18 @@ const LOBES = [
   [14, -8, -4, 9.5], [0, -16, -4, 9], [0, 0, 0, 13.5]
 ];
 const STR = [[-11, -5, -9], [11, -5, -9], [-9, 8, -9], [9, 8, -9]];
+
+// ★ M5：生與死的時間（單位：幀，60 幀約 1 秒）
+const STARVE_FRAMES = 1500;  // 能量歸零後撐多久（約 25 秒）
+const DRY_FRAMES = 1200;     // 水分歸零後撐多久（約 20 秒）
+const DIE_FRAMES = 150;      // 身體散成霧的時間
+const REACH_FRAMES = 100;    // 菌絲從母樹伸過來接晶核的時間
+const EGG_FRAMES = 2700;     // 露卵自己重新凝聚要多久（約 45 秒）
+const DEATH_TEXT = {
+  treefall: '被落下的枝幹砸散了',
+  starve: '的核心光熄滅了，身體散成了霧',
+  dry: '的身體乾掉了，散成了霧'
+};
 
 // ============================================================================
 // 物件導向生物類別：Creature（每隻生物平等獨立，擁有外觀、發光與個性）
@@ -62,10 +74,171 @@ class Creature {
     this.hatchT = cfg.hatchT || 0;
     this.hatchTotal = this.hatchT || 1;
     this.grow = this.hatchT > 0 ? 0.55 : 1;
+
+    // ★ M5：生命狀態。alive 活著 → dying 散成霧 → seed 晶核被菌絲送回家 → egg 露卵重生 → alive
+    this.state = 'alive';
+    this.stateT = 0;
+    this.lives = 1;       // 第幾生
+    this.starveT = 0;     // 能量歸零多久了
+    this.dryT = 0;        // 水分歸零多久了
+    this.sun = 0;         // 現在被光柱曬到的程度
+    this.eggP = 0;        // 露卵重新凝聚的進度 0→1
+    this.path = null;     // 晶核回家的菌絲路徑
+    this.pathS = 0;
+    this.slot = -1;       // 在根洞的第幾個位置
+  }
+
+  // 真正「活著、在森林裡行動」的狀態（不在卵裡、也沒有散成霧）
+  get alive() {
+    return this.state === 'alive' && this.hatchT <= 0;
+  }
+
+  // ---------------------------------------------------------------- 死亡與重生
+  die(cause) {
+    if (!this.alive) return;
+    this.state = 'dying';
+    this.stateT = 0;
+    this.deathCause = cause;
+    this.vx = this.vy = this.vz = 0;
+    this.react = 0;
+    this.spin = 0;
+    this.treatT = 0;
+    speak(this, 'sad', 1);
+    logEvent(`${this.name}${DEATH_TEXT[cause] || '散成了霧'}`);
+  }
+
+  updateAfterlife() {
+    this.stateT++;
+    if (this.state === 'dying') {
+      // 身體一顆顆囊泡鬆開、往上飄散，晶核慢慢往下沉
+      this.y = min(this.y + 0.2, -6 - groundY(this.x, this.z));
+      if (frameCount % 3 === 0) {
+        sparks.push({
+          x: this.x + random(-14, 14), y: this.y + random(-10, 10), z: this.z + random(-14, 14),
+          vx: random(-0.3, 0.3), vy: random(-0.9, -0.3), vz: random(-0.3, 0.3),
+          life: 0.9, r: random(2, 3.4), c: [...this.bodyColor]
+        });
+      }
+      if (this.stateT >= DIE_FRAMES) this.becomeSeed();
+    } else if (this.state === 'seed') {
+      // 先等菌絲從母樹那頭伸過來，再沿著菌絲被送回去
+      if (this.stateT > REACH_FRAMES) {
+        this.pathS = min(this.pathLen, this.pathS + 3);
+        const p = pointOnPath(this.path, this.pathS);
+        this.x = p.x; this.y = p.y - 2; this.z = p.z;
+        if (this.pathS >= this.pathLen) this.becomeEgg();
+      }
+    } else if (this.state === 'egg') {
+      this.eggP = min(1, this.eggP + 1 / EGG_FRAMES);
+      if (this.eggP >= 1) this.revive();
+    }
+  }
+
+  becomeSeed() {
+    this.state = 'seed';
+    this.stateT = 0;
+    this.y = -3 - groundY(this.x, this.z);
+    this.slot = takeNestSlot(this);
+    const goal = nestSlotPos(this.slot);
+    this.path = myceliumPath(this.x, this.z, goal.x, goal.z);
+    this.pathLen = this.path[this.path.length - 1].s;
+    this.pathS = 0;
+  }
+
+  becomeEgg() {
+    this.state = 'egg';
+    this.stateT = 0;
+    this.eggP = 0;
+    const p = nestSlotPos(this.slot);
+    this.x = p.x; this.y = p.y; this.z = p.z;
+    logEvent(`${this.name} 的晶核回到了母樹的根洞，正在露卵裡重新凝聚`);
+  }
+
+  // 分一點光給露卵（訪客點牠、或樹醫同伴靠過來）
+  shareLight(amount) {
+    if (this.state !== 'egg') return;
+    this.eggP = min(1, this.eggP + amount);
+    this.react = 20;
+  }
+
+  revive() {
+    releaseNestSlot(this);
+    this.state = 'alive';
+    this.stateT = 0;
+    this.lives++;
+    this.en = 0.45;
+    this.hyd = 1;
+    this.starveT = this.dryT = 0;
+    this.curl = 0;
+    this.grow = 0.6;
+    this.glow = 0.3;
+    this.path = null;
+    this.hatch();
+    logEvent(`${this.name} 醒來了，這是牠的第 ${this.lives} 生`);
+  }
+
+  // 晶核＋接牠回家的菌絲
+  renderSeed() {
+    const P = this.path;
+    if (!P) return;
+    const n = P.length;
+    // 菌絲：一開始從母樹那頭長過來，之後只留晶核前方還沒走完的那段
+    let from;
+    if (this.stateT <= REACH_FRAMES) from = Math.floor((n - 1) * (1 - this.stateT / REACH_FRAMES));
+    else from = indexOnPath(P, this.pathS);
+    push();
+    drawingContext.depthMask(false);
+    blendMode(ADD);
+    noFill();
+    const fl = 0.8 + 0.2 * Math.sin(frameCount * 0.1);
+    // 主菌絲
+    stroke(130, 240, 160, 200 * fl);
+    strokeWeight(3);
+    beginShape();
+    for (let i = from; i < n; i++) vertex(P[i].x, P[i].y, P[i].z);
+    endShape();
+    // 旁邊分岔出去的細菌絲
+    strokeWeight(1.4);
+    stroke(130, 240, 160, 120 * fl);
+    beginShape(LINES);
+    for (let i = Math.max(from, 1); i < n - 1; i++) {
+      if (!P[i].br) continue;
+      const a = P[i - 1], b = P[i + 1];
+      const dx = b.x - a.x, dz = b.z - a.z, dl = Math.hypot(dx, dz) || 1;
+      const L = 14 + (i % 3) * 6;
+      vertex(P[i].x, P[i].y, P[i].z);
+      vertex(P[i].x - (dz / dl) * L * P[i].br + (dx / dl) * 6, P[i].y, P[i].z + (dx / dl) * L * P[i].br + (dz / dl) * 6);
+    }
+    endShape();
+    // 沿著菌絲往母樹流的光點
+    stroke(200, 255, 190, 230);
+    strokeWeight(7);
+    beginShape(POINTS);
+    for (let k = 0; k < 5; k++) {
+      const s = ((frameCount * 4 + k * 70) % Math.max(1, this.pathLen));
+      if (indexOnPath(P, s) < from) continue;
+      const q = pointOnPath(P, s);
+      vertex(q.x, q.y - 1, q.z);
+    }
+    endShape();
+    noStroke();
+    // 晶核：失去光的石英，只剩一點點核心色在呼吸
+    translate(this.x, this.y - 2, this.z);
+    blendMode(BLEND);
+    fill(190, 198, 202);
+    sphere(3.6, 9, 7);
+    blendMode(ADD);
+    const cc = this.coreColor, k = 0.45 + 0.25 * Math.sin(frameCount * 0.08);
+    fill(cc[0], cc[1], cc[2], 120 * k);
+    sphere(8, 9, 7);
+    blendMode(BLEND);
+    drawingContext.depthMask(true);
+    pop();
   }
 
   // 破卵而出
   hatch() {
+    releaseNestSlot(this); // 離開根洞，把位置讓出來
     this.react = 60;
     this.vy = -2.2;
     for (let i = 0; i < 26; i++) {
@@ -81,7 +254,16 @@ class Creature {
 
   // 互動者輕撫生物
   pet() {
-    if (this.hatchT > 0) return;
+    // 點根洞裡的露卵＝分一點光給牠
+    if (this.state === 'egg') {
+      this.shareLight(0.06);
+      speak(this, 'pet', 0.6);
+      for (let i = 0; i < 8; i++) {
+        sparks.push({ x: this.x + random(-8, 8), y: this.y - 10, z: this.z + random(-8, 8), vx: 0, vy: random(-0.6, -0.2), vz: 0, life: 0.9, r: random(1.2, 2.2), c: [...this.coreColor] });
+      }
+      return;
+    }
+    if (!this.alive) return;
     this.react = 72;
     this.glow = min(1.3, this.glowPower + 0.3);
     this.pets = (frameCount - this.petT < 80) ? this.pets + 1 : 1;
@@ -119,12 +301,24 @@ class Creature {
       if (this.hatchT === 0) this.hatch();
       return;
     }
+    // ★ M5：死去之後（散霧 → 晶核回家 → 露卵重生）走另一套流程
+    if (this.state !== 'alive') { this.updateAfterlife(); return; }
     if (this.grow < 1) this.grow = min(1, this.grow + 0.0025);
 
     // 能量緩慢消耗
     const speedNow = Math.hypot(this.vx, this.vy, this.vz);
     this.en = max(0, this.en - (0.00003 + min(8, speedNow) * 0.000008));
     const vigor = 0.38 + 0.62 * min(1, this.en * 2);
+
+    // ★ M5：水分。平常慢慢蒸散；待在光柱裡會乾得很快（M1：移動光斑的局部脫水壓力）
+    this.sun = sunExposure(this.x, this.y, this.z);
+    this.hyd = max(0, this.hyd - (0.00006 + this.sun * 0.0006));
+
+    // ★ M5：能量或水分歸零太久，就撐不下去了
+    this.starveT = this.en <= 0.001 ? this.starveT + 1 : max(0, this.starveT - 3);
+    this.dryT = this.hyd <= 0.001 ? this.dryT + 1 : max(0, this.dryT - 3);
+    if (this.starveT > STARVE_FRAMES) { this.die('starve'); return; }
+    if (this.dryT > DRY_FRAMES) { this.die('dry'); return; }
 
     // 1. 地震防禦狀態
     if (globalQuakeT > 0) {
@@ -153,7 +347,7 @@ class Creature {
       // 尋覓鄰近同伴（社交互動）
       let nearest = null, nearestD = 1e9;
       for (const other of all) {
-        if (other === this || other.hatchT > 0) continue; // 還在卵裡的不算
+        if (other === this || !other.alive) continue; // 還在卵裡、或已經散成霧的不算
         const dx = other.x - this.x;
         const dy = other.y - this.y;
         const dz = other.z - this.z;
@@ -168,8 +362,16 @@ class Creature {
         }
       }
 
-      // 能量低時優先尋找最近真菌進食
-      if (this.en < 0.28) {
+      // ★ M5：口渴而且比肚子餓更急 → 先下降到溪面補水（M2：脫水時立即下降掠過溪面）
+      const thirsty = this.hyd < 0.3 && this.hyd < this.en;
+      if (thirsty) {
+        this.curl = max(0, this.curl - 0.05);
+        const wz = this.z + Math.sin(frameCount * 0.01 + this.ph) * 40;
+        ax += (cx(wz) - this.x) * 0.006;
+        ay += (-24 - this.y) * 0.008;
+        az += (wz - this.z) * 0.004;
+      } else if (this.en < 0.28) {
+        // 能量低時優先尋找最近真菌進食
         this.curl = max(0, this.curl - 0.04);
         let bestP = null, bd = 1e9;
         for (const f of fungi) {
@@ -242,8 +444,9 @@ class Creature {
           }
         } else if (this.trait === 'healer') {
           this.curl = max(0, this.curl - 0.04);
-          // 優先去幫虛弱的同伴分擔光點
-          const needy = all.find((o) => o !== this && o.en < 0.45);
+          // 優先去照顧根洞裡正在重生的露卵（M5），其次是虛弱的同伴
+          const needy = all.find((o) => o !== this && o.state === 'egg') ||
+                        all.find((o) => o !== this && o.alive && o.en < 0.45);
           if (needy) {
             const dx = needy.x - this.x, dy = needy.y - this.y, dz = needy.z - this.z;
             const d = Math.hypot(dx, dy, dz) || 1;
@@ -253,7 +456,8 @@ class Creature {
               az += (dz / d) * 0.26;
             } else if (frameCount % 8 === 0) {
               this.treatT = 36;
-              needy.en = min(1, needy.en + 0.015);
+              if (needy.state === 'egg') needy.shareLight(0.006); // 分光給露卵，牠會比較快醒來
+              else needy.en = min(1, needy.en + 0.015);
               flow.push({ x: this.x, y: this.y, z: this.z, target: needy, c: [140, 255, 185] });
             }
           } else {
@@ -345,7 +549,6 @@ class Creature {
     if (this.trait === 'sleepy' && this.curl > 0.4) targetGlow *= 0.3;
     if (this.react > 0) targetGlow = min(1.3, targetGlow + (this.react / 72) * 0.35);
     this.glow = lerp(this.glow, targetGlow, 0.05);
-    this.hyd = max(0, this.hyd - 0.00018);
 
     if (this.curl < 0.35) {
       for (const f of fungi) {
@@ -453,12 +656,17 @@ class Creature {
 
   render() {
     if (this.hatchT > 0) { this.renderEgg(1 - this.hatchT / this.hatchTotal); return; }
+    if (this.state === 'seed') { this.renderSeed(); return; }
+    if (this.state === 'egg') { this.renderEgg(this.eggP); return; }
+    // ★ M5：dis＝散成霧的進度（0＝完好）；dry＝乾燥程度（M2：缺水時蒼白、略微縮小）
+    const dis = this.state === 'dying' ? constrain(this.stateT / DIE_FRAMES, 0, 1) : 0;
+    const dry = constrain(1 - this.hyd / 0.3, 0, 1);
     const c = this.curl;
     const spd = min(Math.hypot(this.vx, this.vy, this.vz) / 6, 1);
     const T = frameCount;
     const isExhausted = this.en < 0.12;
     const flick = this.en <= 0.05 ? 0 : this.en < 0.25 ? constrain(0.35 + 0.65 * Math.sin(T * 0.35), 0, 1) : 1;
-    const g = constrain(this.glow * flick, 0, 1.3);
+    const g = constrain(this.glow * flick, 0, 1.3) * (1 - dis);
     const happy = this.react > 0;
     const bounce = happy ? 1 + 0.2 * Math.sin((72 - this.react) * 0.45) * (this.react / 72) : 1;
     const isSel = this.id === selectedId;
@@ -483,7 +691,7 @@ class Creature {
     rotateZ(this.roll + (this.spin > 0 ? (1 - this.spin / 48) * TWO_PI : 0));
 
     const breatheAmp = isExhausted ? 0.018 : 0.04;
-    const sc = this.size * this.grow * bounce * (1 - 0.2 * c);
+    const sc = this.size * this.grow * bounce * (1 - 0.2 * c) * (1 - 0.12 * dry);
     scale(
       sc * (1 + 0.04 * Math.sin(T * 0.9) * c),
       sc * (1 + breatheAmp * Math.sin(T * 0.05 + this.ph)),
@@ -491,13 +699,14 @@ class Creature {
     );
 
     // 觸鬚尾巴（從 4 顆精簡為 3 顆維持 60fps）
-    const bc = this.bodyColor;
+    // 乾燥時身體往蒼白的灰白靠
+    const bc = dry > 0 ? this.bodyColor.map((v, i) => lerp(v, [232, 232, 226][i], dry * 0.7)) : this.bodyColor;
     const cc = this.coreColor;
     for (let i = 0; i < 4; i++) {
       for (let k = 1; k < 4; k++) {
         push();
         translate(...this.strandPos(i, k / 4, T, spd));
-        fill(bc[0], bc[1], bc[2], 235);
+        fill(bc[0], bc[1], bc[2], 235 * (1 - dis));
         sphere(0.75, 4, 4);
         pop();
       }
@@ -508,7 +717,7 @@ class Creature {
         emissiveMaterial(cc[0] * g, cc[1] * g, cc[2] * g);
         fill(cc[0], cc[1], cc[2]);
       } else {
-        fill(128, 138, 144, 185);
+        fill(128, 138, 144, 185 * (1 - dis));
       }
       sphere(2.6, 6, 5);
       pop();
@@ -520,18 +729,19 @@ class Creature {
       const l = LOBES[i];
       const v = (i % 4) * 3 - 4;
       const r = l[3] * (1 + 0.045 * Math.sin(T * 0.05 + i * 1.3 + this.ph));
-      const m = 1 - c * 0.5;
+      // 散成霧時：每顆囊泡往外、往上飄開，越來越淡
+      const m = (1 - c * 0.5) * (1 + dis * 2.2);
       push();
       translate(
         l[0] * m + Math.sin(T * 0.03 + i) * 0.7,
-        l[1] * m + Math.cos(T * 0.025 + i * 2) * 0.7,
+        l[1] * m + Math.cos(T * 0.025 + i * 2) * 0.7 - dis * dis * 26,
         l[2] * m
       );
       fill(
         constrain(bc[0] + v, 0, 255),
         constrain(bc[1] + v, 0, 255),
         constrain(bc[2] + v, 0, 255),
-        150 + 28 * night
+        (150 + 28 * night - 30 * dry) * (1 - dis)
       );
       sphere(r, 11, 8);
       pop();
@@ -558,10 +768,13 @@ class Creature {
     const lookX = constrain(this.vx * 0.12, -0.5, 0.5);
     const lookY = constrain(this.vy * 0.12, -0.4, 0.4);
 
-    for (const s of [-1, 1]) {
+    // 散成霧的前段：閉上眼睛；之後臉也跟著淡去
+    for (const s of (dis < 0.35 ? [-1, 1] : [])) {
       push();
       translate(s * 4.4 + lookX * 0.3, -1 + lookY * 0.3, 11.9);
-      if (happy) {
+      if (dis > 0) {
+        rotateZ(s * 0.15); scale(1.15, 0.12, 1); fill(45, 50, 58); sphere(1.15, 5, 4);
+      } else if (happy) {
         rotateZ(s * -0.22); scale(1.35, 0.28, 1); fill(36, 40, 50); sphere(1.25, 6, 5);
       } else if (isShocked) {
         rotateZ(s * 0.35); scale(1.25, 0.18, 1); fill(36, 40, 50); sphere(1.2, 6, 5);
@@ -586,7 +799,7 @@ class Creature {
       }
     }
 
-    this.drawMouth(happy, isShocked);
+    if (dis < 0.35) this.drawMouth(happy, isShocked);
 
     // 正中心發光核心＋層層光暈
     const gr = 1 + 0.06 * Math.sin(T * 0.07 + this.ph);

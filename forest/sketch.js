@@ -92,7 +92,50 @@ function whatIsItDoing(c) {
   }
 }
 
+// ★ 左上的生物名冊：每隻一個按鈕，點了就飛到牠面前（畫面上的小生物有時候點不到）
+const NEAR_D = 105;   // 「靠近」時鏡頭離牠多遠
+const NORMAL_D = 220; // 「退後」時
+let rosterSig = '';
+function renderRoster() {
+  const box = $('roster');
+  if (!box) return;
+  // 只有名單或狀態改變時才重畫按鈕
+  const sig = creatures.map((c) => `${c.id}:${c.name}:${c.alive}`).join('|') + '#' + selectedId;
+  if (sig === rosterSig) return;
+  rosterSig = sig;
+  box.textContent = '';
+  creatures.forEach((c, i) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.style.setProperty('--dot', `rgb(${c.coreColor.join(',')})`);
+    b.append(document.createElement('i'), document.createTextNode(shortName(c)));
+    b.title = `靠近觀察 ${c.name}` + (i < 9 ? `（${i + 1}）` : '');
+    if (c.id === selectedId) b.classList.add('on');
+    if (!c.alive) b.classList.add('gone');
+    b.addEventListener('click', () => { audioReady(); lookCloser(c); });
+    box.append(b);
+  });
+}
+
+// 選中牠，鏡頭繞到牠的正前方、拉近看牠的臉
+function lookCloser(c) {
+  if (!c || designerOpen) return;
+  if (!ui.intro.hidden) showIntro(false);
+  selectCreature(c);
+  camD = NEAR_D;
+  pitch = 0.12;
+  yaw = c.yaw; // 牠的臉朝 +z，鏡頭放在同一個方向上就會正對著牠的臉
+}
+
+// 卡片上的「靠近／退後」
+function toggleNear() {
+  if (!getSelectedCreature()) return;
+  camD = camD < 150 ? NORMAL_D : NEAR_D;
+  refreshCard();
+}
+
 function refreshCard() {
+  renderRoster();
   const c = getSelectedCreature();
   if (!c) {
     ui.card.hidden = true;
@@ -125,6 +168,8 @@ function refreshCard() {
   ui.cMeta.textContent = `設計者：${c.creator} · 第 ${c.lives} 生` +
     (top ? ` · 和${top[0].split(' ')[0]}交換過 ${top[1]} 次光` : '') +
     (c.spore ? ' · 身上沾著菌種' : '');
+  const nearLabel = camD < 150 ? '退後' : '靠近';
+  if ($('cNear').textContent !== nearLabel) $('cNear').textContent = nearLabel;
   // 分光按鈕
   const plan = giftPlan();
   const gb = $('cGift');
@@ -226,6 +271,7 @@ function focusStart() {
   ({ yaw, pitch, camD } = START_VIEW);
   tx = p.x; ty = p.y; tz = p.z;
   camEff = camD;
+  pitchEff = pitch;
 }
 
 function resetView() {
@@ -250,14 +296,33 @@ function camBlocked(x, y, z) {
   }
   return false;
 }
-function clearCamDist() {
-  const cp = Math.cos(pitch), sp = Math.sin(pitch);
-  const dx = cp * Math.sin(yaw), dz = cp * Math.cos(yaw);
+function clearCamDist(p = pitch, yw = yaw) {
+  const cp = Math.cos(p), sp = Math.sin(p);
+  const dx = cp * Math.sin(yw), dz = cp * Math.cos(yw);
   for (let s = 24; s <= camD; s += 10) {
     const y = min(ty - s * sp, -12);
     if (camBlocked(tx + dx * s, y, tz + dz * s)) return max(14, s - 16);
   }
   return camD;
+}
+// 被擋住時，不要只是一直往前縮（會鑽進生物的身體裡），
+// 而是依「改變最少」的順序試：稍微抬高、往左右繞一點……找到第一個看得清楚的位置。
+let pitchEff = 0.2;
+const CAM_TRIES = [];
+for (let a = 0; a <= 10; a++) {
+  for (const sg of a ? [1, -1] : [1]) {
+    for (let pp = 0; pp <= 3; pp++) CAM_TRIES.push({ dy: sg * a * 0.3, dp: pp * 0.3, cost: a * 0.3 + pp * 0.45 });
+  }
+}
+CAM_TRIES.sort((m, n) => m.cost - n.cost);
+function solveCam() {
+  const enough = min(camD, 80);
+  for (const t of CAM_TRIES) {
+    const p = min(1.3, pitch + t.dp);
+    const d = clearCamDist(p, yaw + t.dy);
+    if (d >= enough) return { d, p, yaw: t.dy ? yaw + t.dy : null };
+  }
+  return { d: clearCamDist(), p: pitch, yaw: null };
 }
 
 // ★ 光語交換：訪客按「分光」（E）
@@ -297,6 +362,7 @@ $('cPrev').addEventListener('click', () => cycleCreature(-1));
 $('cNext').addEventListener('click', () => cycleCreature(1));
 $('cFace').addEventListener('click', toggleFace);
 $('cGift').addEventListener('click', doGift);
+$('cNear').addEventListener('click', toggleNear);
 ui.timeBtn.addEventListener('click', cycleTime);
 ui.soundBtn.addEventListener('click', toggleSound);
 ui.helpBtn.addEventListener('click', () => showIntro(ui.intro.hidden));
@@ -435,11 +501,13 @@ function draw() {
   updateWorld();
 
   // 被樹幹擋住時立刻拉近；沒擋住了再慢慢退回原本的距離
-  const want = clearCamDist();
-  camEff = want < camEff ? want : lerp(camEff, want, 0.06);
-  ex = tx + camEff * Math.cos(pitch) * Math.sin(yaw);
-  ey = min(ty - camEff * Math.sin(pitch), -12);
-  ez = tz + camEff * Math.cos(pitch) * Math.cos(yaw);
+  const sol = solveCam();
+  if (sol.yaw !== null) yaw += angDiff(sol.yaw, yaw) * 0.12; // 慢慢繞到看得清楚的那一側
+  camEff = sol.d < camEff ? sol.d : lerp(camEff, sol.d, 0.06);
+  pitchEff = sol.p > pitchEff ? lerp(pitchEff, sol.p, 0.25) : lerp(pitchEff, sol.p, 0.06);
+  ex = tx + camEff * Math.cos(pitchEff) * Math.sin(yaw);
+  ey = min(ty - camEff * Math.sin(pitchEff), -12);
+  ez = tz + camEff * Math.cos(pitchEff) * Math.cos(yaw);
 
   if (globalQuakeT > 0) shake = max(shake, (globalQuakeT / 40) * 9);
   shake *= 0.93;
@@ -682,6 +750,8 @@ function keyPressed() {
   if (key === 'b' || key === 'B') { openDesigner(); return false; }
   if (key === 'f' || key === 'F') { toggleFace(); return false; }
   if (key === 'e' || key === 'E') { doGift(); return false; }
+  if (key === 'z' || key === 'Z') { toggleNear(); return false; }
+  if (key >= '1' && key <= '9') { lookCloser(creatures[+key - 1]); return false; }
   if (key === 'q' || key === 'Q') { treefallQuake(); return false; }
   if (key === 'r' || key === 'R') { resetView(); return false; }
   if (key === 'h' || key === 'H' || key === '?') { showIntro(true); return false; }

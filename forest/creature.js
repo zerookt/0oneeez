@@ -921,35 +921,59 @@ class Creature {
 
     // 正中心的發光核心（★ 加大：實心的光核＋染色的光暈＋夜裡的外圈光）
     // 要在臉之前畫，臉才會疊在最上面
-    const gr = 1 + 0.06 * Math.sin(T * 0.07 + this.ph);
+    // ★ 第二版：中間一定有一顆看得見的「芯」（固定大小、不透明），能量只改變它的亮度。
+    //   外面一圈較暗的邊讓輪廓清楚，加一個小反光點，看起來像一顆玻璃珠。
+    //   全部用「黑色 fill＋自發光」：顏色完全是牠自己的光，不會被環境光照白。
+    //   透明度用 254 而不是 255：維持「半透明」，才不會又把深度寫入打開（見 beginGlass）。
+    const gr = 1 + 0.05 * Math.sin(T * 0.07 + this.ph);
+    const CORE_R = 3.1;
     push();
+    // 芯放在嘴巴下方的胸口：正面看時不會跟眼睛疊在一起（不然很像第三隻眼睛）
+    translate(0, 10.5, -2);
+    const fadeD = 1 - dis;
     if (g <= 0.04) {
-      // 熄滅的核心：只剩灰灰的石英
-      fill(120, 128, 134, 190 * (1 - dis));
-      sphere(2.6 * gr, 8, 6);
+      // 熄滅的芯：一顆灰灰的石英珠，還是看得到
+      emissiveMaterial(70, 76, 82);
+      fill(0, 0, 0, 230 * fadeD);
+      sphere(CORE_R * 1.15, 12, 9);
+      emissiveMaterial(150, 158, 164);
+      fill(0, 0, 0, 254 * fadeD);
+      sphere(CORE_R, 12, 9);
     } else {
       const k = constrain(g, 0, 1);
-      const pulse = 1 + 0.08 * Math.sin(T * 0.11 + this.ph);
+      const pulse = 1 + 0.06 * Math.sin(T * 0.11 + this.ph);
       // 核心色再飽和一點，才不會在米白身體上被洗成白色
       const avg = (cc[0] + cc[1] + cc[2]) / 3;
       const vc = cc.map((v) => constrain(avg + (v - avg) * 1.4, 0, 255));
-      // fill 用黑色＋自發光：顏色完全是牠自己的光，不被環境光照白
-      emissiveMaterial(vc[0] * 0.9 * k, vc[1] * 0.9 * k, vc[2] * 0.9 * k);
-      // 三層由外而內、一層比一層濃的光暈，邊緣才不會像靶心一樣一圈一圈
-      for (const [rr, aa] of [[9, 40], [7.4, 55], [5.9, 75]]) {
-        fill(0, 0, 0, aa * k);
-        sphere(rr * gr * (0.55 + 0.45 * k), 10, 8);
+      const lit = 0.45 + 0.55 * k; // 能量低時芯比較暗，但不會消失
+      // 1. 淡淡的光暈（調淡，不要蓋過芯的邊）
+      //    p5 的自發光不會乘上透明度，所以這裡自己乘，光暈才真的是淡的
+      for (const [rr, aa] of [[8, 45], [6, 70]]) {
+        const a = (aa / 255) * k * fadeD;
+        emissiveMaterial(vc[0] * a, vc[1] * a, vc[2] * a);
+        fill(0, 0, 0, aa * k * fadeD);
+        sphere(rr * gr, 10, 8);
       }
-      emissiveMaterial(vc[0], vc[1], vc[2]);
-      fill(0, 0, 0, 254 * min(1, k * 1.8)); // 254 而不是 255：維持「半透明」，才不會又把深度寫入打開
-      sphere(4.2 * gr * pulse * (0.6 + 0.4 * k), 10, 8);
-      // 正中間最亮的一點
-      emissiveMaterial(255, lerp(vc[1], 255, 0.6), lerp(vc[2], 255, 0.5));
-      sphere(1.7 * gr * pulse * k, 8, 6);
-      // 外圈的淡淡光暈（加法混色：只加上一點核心色，夜裡比較明顯）
-      // 注意要重設自發光，不然會沿用上一行的白光，整顆變白
+      // 2. 芯外圈較暗的邊：讓「一顆圓球」的輪廓跳出來
+      emissiveMaterial(vc[0] * 0.55 * lit, vc[1] * 0.55 * lit, vc[2] * 0.55 * lit);
+      fill(0, 0, 0, 170 * fadeD);
+      sphere(CORE_R * 1.18 * gr, 14, 10);
+      // 3. 芯本身
+      emissiveMaterial(vc[0] * lit, vc[1] * lit, vc[2] * lit);
+      fill(0, 0, 0, 254 * fadeD);
+      sphere(CORE_R * gr * pulse, 14, 10);
+      // 4. 芯裡最熱的中心＋左上的小反光點
+      emissiveMaterial(lerp(vc[0], 255, 0.6) * lit, lerp(vc[1], 255, 0.6) * lit, lerp(vc[2], 255, 0.5) * lit);
+      sphere(CORE_R * 0.5 * gr * pulse, 10, 8);
+      push();
+      translate(-CORE_R * 0.38, -CORE_R * 0.42, CORE_R * 0.72);
+      emissiveMaterial(255, 255, 250);
+      sphere(CORE_R * 0.24, 6, 5);
+      pop();
+      // 5. 外圈加光（加法混色，夜裡比較明顯）
+      //    注意要重設自發光，不然會沿用上一行的白光，整顆變白
       blendMode(ADD);
-      const h = (0.07 + 0.2 * night) * k;
+      const h = (0.06 + 0.18 * night) * k * fadeD;
       emissiveMaterial(vc[0] * h, vc[1] * h, vc[2] * h);
       fill(0, 0, 0, 0);
       sphere(13 * gr * k, 10, 8);

@@ -62,6 +62,7 @@ function isGuiding() {
 
 // 用白話描述這隻生物「現在在做什麼」，讓觀眾看得懂牠的天性
 function whatIsItDoing(c) {
+  if (c.state === 'leaving') return '化成一團霧，順著溪流遠行……';
   if (c.hatchT > 0) return '還在露卵裡，快要孵出來了';
   if (c.state === 'dying') return `${DEATH_TEXT[c.deathCause] || '散成了霧'}……`.replace(/^的/, '');
   if (c.state === 'seed') return c.stateT <= REACH_FRAMES ? '只剩下晶核。母樹的菌絲正從根洞伸過來接牠' : '晶核正沿著菌絲，被送回母樹的根洞';
@@ -90,6 +91,24 @@ function whatIsItDoing(c) {
     case 'shy': return '在遺跡附近躲躲藏藏';
     default: return '在林間閒晃，看看有沒有誰可以打招呼';
   }
+}
+
+// ★ 讓訪客的生物遠行（刪除）。原本的五隻（id 1～5）不能刪。
+//   按兩次才會真的離開：第一次按鈕會變成「確定？」，3 秒內再按一次才算數
+const ORIGINAL_IDS = new Set([1, 2, 3, 4, 5]);
+const canLeave = (c) => !!c && !ORIGINAL_IDS.has(c.id) && c.state !== 'leaving';
+let leaveArmUntil = 0;
+function askLeave() {
+  const c = getSelectedCreature();
+  if (!canLeave(c)) return;
+  if (millis() < leaveArmUntil) {
+    leaveArmUntil = 0;
+    forgetGuest(c.id); // 先從這台電腦的紀錄移除，就算飄走途中重新整理也不會回來
+    c.leave();
+  } else {
+    leaveArmUntil = millis() + 3000;
+  }
+  refreshCard();
 }
 
 // ★ 左上的生物名冊：每隻一個按鈕，點了就飛到牠面前（畫面上的小生物有時候點不到）
@@ -168,6 +187,15 @@ function refreshCard() {
   ui.cMeta.textContent = `設計者：${c.creator} · 第 ${c.lives} 生` +
     (top ? ` · 和${top[0].split(' ')[0]}交換過 ${top[1]} 次光` : '') +
     (c.spore ? ' · 身上沾著菌種' : '');
+  // 遠行（刪除）按鈕：只有訪客的生物才有
+  const lb = $('cLeave');
+  lb.hidden = !canLeave(c);
+  if (!lb.hidden) {
+    const armed = millis() < leaveArmUntil;
+    const t = armed ? '確定要讓牠離開？3 秒內再按一次' : '讓牠遠行（離開這片森林）';
+    if (lb.textContent !== t) lb.textContent = t;
+    lb.classList.toggle('armed', armed);
+  }
   const nearLabel = camD < 150 ? '退後' : '靠近';
   if ($('cNear').textContent !== nearLabel) $('cNear').textContent = nearLabel;
   // 分光按鈕
@@ -206,6 +234,7 @@ function setHint() {
 
 function selectCreature(c) {
   selectedId = c ? c.id : null;
+  leaveArmUntil = 0;
   guideUntil = 0;
   if (c) camD = constrain(camD, 160, 340);
   refreshCard();
@@ -363,6 +392,7 @@ $('cNext').addEventListener('click', () => cycleCreature(1));
 $('cFace').addEventListener('click', toggleFace);
 $('cGift').addEventListener('click', doGift);
 $('cNear').addEventListener('click', toggleNear);
+$('cLeave').addEventListener('click', askLeave);
 ui.timeBtn.addEventListener('click', cycleTime);
 ui.soundBtn.addEventListener('click', toggleSound);
 ui.helpBtn.addEventListener('click', () => showIntro(ui.intro.hidden));
@@ -394,12 +424,19 @@ function setup() {
   buildWorld();
 
   // 森林原本就住著的五隻
+  // ★ 五官照個性配（12/10 新增；選項跟孵育介面一樣）
+  const PINK = [255, 155, 175], APRICOT = [255, 180, 130], LILAC = [205, 170, 255];
   const seeds = [
-    { id: 1, name: '皮皮 Pippa', bodyColor: [248, 245, 234], coreColor: [255, 206, 110], glowPower: 1.0, size: 0.95, trait: 'curious', home: { x: 255, y: -125, z: 110 }, voice: { kind: 'chime', pitch: 0 } },
-    { id: 2, name: '暮暮', bodyColor: [242, 236, 224], coreColor: [255, 185, 90], glowPower: 0.85, size: 0.78, trait: 'sleepy', home: { x: -145, y: -65, z: -155 }, voice: { kind: 'coo', pitch: -2 } },
-    { id: 3, name: '瀾瀾', bodyColor: [232, 246, 250], coreColor: [110, 215, 255], glowPower: 1.0, size: 0.80, trait: 'guide', home: { x: cx(240), y: -38, z: 240 }, voice: { kind: 'drop', pitch: 2 } },
-    { id: 4, name: '苗苗', bodyColor: [236, 248, 238], coreColor: [115, 245, 165], glowPower: 0.95, size: 0.74, trait: 'healer', home: { x: Math.cos(PI * 0.75) * (R + 36), y: -185, z: Math.sin(PI * 0.75) * (R + 36) }, voice: { kind: 'bubble', pitch: 0 } },
-    { id: 5, name: '幽幽', bodyColor: [244, 240, 248], coreColor: [235, 215, 255], glowPower: 0.85, size: 0.68, trait: 'shy', home: { x: R + 75, y: -32, z: 50 }, voice: { kind: 'chirp', pitch: 3 } }
+    { id: 1, name: '皮皮 Pippa', bodyColor: [248, 245, 234], coreColor: [255, 206, 110], glowPower: 1.0, size: 0.95, trait: 'curious', home: { x: 255, y: -125, z: 110 }, voice: { kind: 'chime', pitch: 0 },
+      face: { eyes: 'round', mouth: 'smile', blush: PINK } },     // 好奇親人：圓圓眼、小微笑（維持原樣）
+    { id: 2, name: '暮暮', bodyColor: [242, 236, 224], coreColor: [255, 185, 90], glowPower: 0.85, size: 0.78, trait: 'sleepy', home: { x: -145, y: -65, z: -155 }, voice: { kind: 'coo', pitch: -2 },
+      face: { eyes: 'sleepy', mouth: 'cat', blush: APRICOT } },   // 慵懶愛睡：瞇瞇眼、貓嘴
+    { id: 3, name: '瀾瀾', bodyColor: [232, 246, 250], coreColor: [110, 215, 255], glowPower: 1.0, size: 0.80, trait: 'guide', home: { x: cx(240), y: -38, z: 240 }, voice: { kind: 'drop', pitch: 2 },
+      face: { eyes: 'smile', mouth: 'o', blush: PINK } },         // 活潑領航：彎彎笑眼、圓圓 o
+    { id: 4, name: '苗苗', bodyColor: [236, 248, 238], coreColor: [115, 245, 165], glowPower: 0.95, size: 0.74, trait: 'healer', home: { x: Math.cos(PI * 0.75) * (R + 36), y: -185, z: Math.sin(PI * 0.75) * (R + 36) }, voice: { kind: 'bubble', pitch: 0 },
+      face: { eyes: 'big', mouth: 'smile', blush: APRICOT } },    // 溫柔樹醫：水汪汪眼、小微笑
+    { id: 5, name: '幽幽', bodyColor: [244, 240, 248], coreColor: [235, 215, 255], glowPower: 0.85, size: 0.68, trait: 'shy', home: { x: R + 75, y: -32, z: 50 }, voice: { kind: 'chirp', pitch: 3 },
+      face: { eyes: 'dot', mouth: 'none', blush: LILAC } }        // 害羞內向：豆豆眼、不用嘴
   ];
   for (const cfg of seeds) creatures.push(new Creature({ creator: '原始森林', ...cfg }));
   restoreGuests();  // 把之前訪客孵化的生物放回森林
@@ -440,6 +477,7 @@ function readInput() {
 
 function updateWorld() {
   if (globalQuakeT > 0) globalQuakeT--;
+  if (typeof demoTick === 'function') demoTick(); // 自動示範（demo.js）
 
   updateDesigner();
   // 說明頁開著、正在設計、或正在輸入名字時，按鍵不拿來移動
@@ -451,6 +489,13 @@ function updateWorld() {
   for (const c of creatures) {
     const manual = guiding && c === sel;
     c.update(creatures, manual, manual ? input : null);
+  }
+  // 遠行結束的生物，從森林裡移掉
+  for (let i = creatures.length - 1; i >= 0; i--) {
+    if (!creatures[i].gone) continue;
+    const c = creatures[i];
+    creatures.splice(i, 1);
+    if (selectedId === c.id) selectCreature(null);
   }
   updateLife(); // 落木、地震（life.js）
 
@@ -733,6 +778,7 @@ function isTyping() {
 }
 
 function keyPressed() {
+  if (typeof Demo !== 'undefined' && Demo.on && keyCode === ESCAPE) { stopDemo(); return false; }
   if (isTyping()) {
     if (keyCode === ESCAPE) document.activeElement.blur();
     return; // 正在輸入名字：不要觸發快捷鍵

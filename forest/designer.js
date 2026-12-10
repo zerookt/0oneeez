@@ -63,6 +63,11 @@ function saveGuests(list) {
   try { localStorage.setItem(GUEST_KEY, JSON.stringify(list)); } catch (e) {}
 }
 
+// ★ 訪客的生物遠行之後，從這台電腦的紀錄裡移除（下次打開就不會再出現）
+function forgetGuest(id) {
+  saveGuests(loadGuests().filter((g) => g.id !== id));
+}
+
 // 依個性決定牠孵化後要住在哪裡
 function homeFor(trait) {
   const a = random(TWO_PI);

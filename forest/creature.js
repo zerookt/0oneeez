@@ -11,6 +11,8 @@ const LOBES = [
 ];
 const STR = [[-11, -5, -9], [11, -5, -9], [-9, 8, -9], [9, 8, -9]];
 const FACE_SCALE = 1.25; // 五官放大一點，才不會被雲霧身體吃掉
+// 核心的 7 層光：[半徑, 透明度]，由外往內一層比一層濃一點點，邊緣才會像霧一樣暈開
+const CORE_LAYERS = [[10, 10], [8.6, 14], [7.3, 20], [6.1, 28], [5, 40], [4, 60], [3.1, 140]];
 
 // ★ p5 1.9 的坑：每次從「不透明」切換到「透明」（或反過來）畫東西時，
 //   p5 會自己把深度寫入（depthMask）打開。結果半透明的身體偷偷擋住了裡面的核心和臉。
@@ -30,6 +32,7 @@ const DRY_FRAMES = 1200;     // 水分歸零後撐多久（約 20 秒）
 const DIE_FRAMES = 150;      // 身體散成霧的時間
 const REACH_FRAMES = 100;    // 菌絲從母樹伸過來接晶核的時間
 const EGG_FRAMES = 2700;     // 露卵自己重新凝聚要多久（約 45 秒）
+const LEAVE_FRAMES = 200;    // 訪客的生物遠行時，化成霧飄走要多久（約 3 秒）
 // ★ 光語交換的參數
 const GIFT_MIN_EN = 0.22;     // 自己的光少於這個就分不出去了
 const GIFT_GAP = 0.25;        // 對方比自己暗這麼多，才會主動分光
@@ -144,8 +147,39 @@ class Creature {
     logEvent(`${this.name}${DEATH_TEXT[cause] || '散成了霧'}`);
   }
 
+  // ★ 訪客的生物可以「遠行」：化成霧、順著溪流飄走，之後從森林和這台電腦的紀錄裡移除
+  //   （原本的五隻不會有這個選項，見 sketch.js 的 canLeave）
+  leave() {
+    if (this.state === 'leaving') return;
+    releaseNestSlot(this);
+    this.gift = null;
+    this.spore = null;
+    this.sowTo = -1;
+    this.hatchT = 0;
+    this.state = 'leaving';
+    this.stateT = 0;
+    this.vx = this.vy = this.vz = 0;
+    speak(this, 'greet', 0.7);
+    logEvent(`${this.name} 化成一團霧，順著溪流遠行了`);
+  }
+
   updateAfterlife() {
     this.stateT++;
+    if (this.state === 'leaving') {
+      // 往溪的方向、往上慢慢飄走
+      this.x += (cx(this.z) - this.x) * 0.008;
+      this.z += 0.9;
+      this.y -= 0.35;
+      if (frameCount % 4 === 0) {
+        sparks.push({
+          x: this.x + random(-12, 12), y: this.y + random(-8, 8), z: this.z + random(-12, 12),
+          vx: random(-0.2, 0.2), vy: random(-0.6, -0.2), vz: random(0.2, 0.8),
+          life: 0.9, r: random(1.8, 3), c: [...this.bodyColor]
+        });
+      }
+      if (this.stateT >= LEAVE_FRAMES) this.gone = true; // sketch.js 會把 gone 的生物移掉
+      return;
+    }
     if (this.state === 'dying') {
       // 身體一顆顆囊泡鬆開、往上飄散，晶核慢慢往下沉
       this.y = min(this.y + 0.2, -6 - groundY(this.x, this.z));
@@ -749,9 +783,21 @@ class Creature {
   }
 
   // 平常（沒有特別情緒時）的眼睛：依設計者選的樣式畫
+  // 彎彎的笑眼「∩」：用小珠子排成一道往上拱的弧（以前是轉斜的扁橢圓，看起來像在生氣）
+  drawArcEye(ink = fill) {
+    ink(36, 40, 50);
+    for (let i = 0; i <= 6; i++) {
+      const t = (i / 6) * PI;
+      push();
+      translate(Math.cos(t) * 1.25, -Math.sin(t) * 0.8 + 0.35, 0);
+      sphere(0.32, 5, 4);
+      pop();
+    }
+  }
+
   drawCalmEye(s, lookX, lookY, ink = fill) {
     const st = this.face.eyes;
-    if (st === 'smile') { rotateZ(s * -0.22); scale(1.35, 0.28, 1); ink(36, 40, 50); sphere(1.25, 6, 5); return; }
+    if (st === 'smile') { this.drawArcEye(ink); return; }
     if (st === 'sleepy') { scale(1.25, 0.5, 1); ink(36, 40, 50); sphere(1.2, 7, 5); return; }
     if (st === 'dot') { ink(30, 34, 44); sphere(0.85, 6, 5); return; }
     const big = st === 'big';
@@ -787,13 +833,16 @@ class Creature {
     else if (shocked) { scale(1.1, 1.2, 0.5); ink(195, 95, 115); sphere(0.9, 6, 5); }
     else if (st === 'o') { scale(0.9, 1.05, 0.45); ink(205, 105, 125); sphere(0.85, 6, 5); }
     else if (st === 'cat') {
+      // ω：用一顆顆小珠子排出兩個相連的「u」，顏色比其他嘴巴深，才看得出形狀
+      ink(160, 62, 86);
       for (const s of [-1, 1]) {
-        push();
-        translate(s * 0.85, 0, 0);
-        scale(1, 0.62, 0.4);
-        ink(215, 115, 135);
-        sphere(0.82, 6, 4);
-        pop();
+        for (let i = 0; i <= 8; i++) {
+          const t = (i / 8) * PI;
+          push();
+          translate(s * 0.95 + Math.cos(t) * 0.95, Math.sin(t) * 0.85 - 0.2, 0);
+          sphere(0.3, 5, 4);
+          pop();
+        }
       }
     } else { scale(1.4, 0.55, 0.4); ink(220, 120, 140); sphere(0.95, 5, 4); }
     pop();
@@ -824,7 +873,8 @@ class Creature {
     if (this.state === 'seed') { this.renderSeed(); return; }
     if (this.state === 'egg') { this.renderEgg(this.eggP); return; }
     // ★ M5：dis＝散成霧的進度（0＝完好）；dry＝乾燥程度（M2：缺水時蒼白、略微縮小）
-    const dis = this.state === 'dying' ? constrain(this.stateT / DIE_FRAMES, 0, 1) : 0;
+    const dis = this.state === 'dying' ? constrain(this.stateT / DIE_FRAMES, 0, 1)
+      : this.state === 'leaving' ? constrain(this.stateT / LEAVE_FRAMES, 0, 1) : 0;
     const dry = constrain(1 - this.hyd / 0.3, 0, 1);
     const c = this.curl;
     const spd = min(Math.hypot(this.vx, this.vy, this.vz) / 6, 1);
@@ -921,59 +971,33 @@ class Creature {
 
     // 正中心的發光核心（★ 加大：實心的光核＋染色的光暈＋夜裡的外圈光）
     // 要在臉之前畫，臉才會疊在最上面
-    // ★ 第二版：中間一定有一顆看得見的「芯」（固定大小、不透明），能量只改變它的亮度。
-    //   外面一圈較暗的邊讓輪廓清楚，加一個小反光點，看起來像一顆玻璃珠。
+    // ★ 第三版：柔邊的芯，在身體正中間。
+    //   像「雲裡面透出一團暖光，中間稍微集中成一顆球」：沒有硬邊、沒有反光點，
+    //   正面看時才不會像第三隻眼睛。做法是 7 層半透明的球，由外往內一層比一層濃一點點。
     //   全部用「黑色 fill＋自發光」：顏色完全是牠自己的光，不會被環境光照白。
-    //   透明度用 254 而不是 255：維持「半透明」，才不會又把深度寫入打開（見 beginGlass）。
+    //   p5 的自發光不會乘上透明度，所以每一層都自己乘上透明度，光暈才真的是淡的。
     const gr = 1 + 0.05 * Math.sin(T * 0.07 + this.ph);
-    const CORE_R = 3.1;
-    push();
-    // 芯放在嘴巴下方的胸口：正面看時不會跟眼睛疊在一起（不然很像第三隻眼睛）
-    translate(0, 10.5, -2);
     const fadeD = 1 - dis;
-    if (g <= 0.04) {
-      // 熄滅的芯：一顆灰灰的石英珠，還是看得到
-      emissiveMaterial(70, 76, 82);
-      fill(0, 0, 0, 230 * fadeD);
-      sphere(CORE_R * 1.15, 12, 9);
-      emissiveMaterial(150, 158, 164);
-      fill(0, 0, 0, 254 * fadeD);
-      sphere(CORE_R, 12, 9);
-    } else {
-      const k = constrain(g, 0, 1);
-      const pulse = 1 + 0.06 * Math.sin(T * 0.11 + this.ph);
-      // 核心色再飽和一點，才不會在米白身體上被洗成白色
-      const avg = (cc[0] + cc[1] + cc[2]) / 3;
-      const vc = cc.map((v) => constrain(avg + (v - avg) * 1.4, 0, 255));
-      const lit = 0.45 + 0.55 * k; // 能量低時芯比較暗，但不會消失
-      // 1. 淡淡的光暈（調淡，不要蓋過芯的邊）
-      //    p5 的自發光不會乘上透明度，所以這裡自己乘，光暈才真的是淡的
-      for (const [rr, aa] of [[8, 45], [6, 70]]) {
-        const a = (aa / 255) * k * fadeD;
-        emissiveMaterial(vc[0] * a, vc[1] * a, vc[2] * a);
-        fill(0, 0, 0, aa * k * fadeD);
-        sphere(rr * gr, 10, 8);
-      }
-      // 2. 芯外圈較暗的邊：讓「一顆圓球」的輪廓跳出來
-      emissiveMaterial(vc[0] * 0.55 * lit, vc[1] * 0.55 * lit, vc[2] * 0.55 * lit);
-      fill(0, 0, 0, 170 * fadeD);
-      sphere(CORE_R * 1.18 * gr, 14, 10);
-      // 3. 芯本身
-      emissiveMaterial(vc[0] * lit, vc[1] * lit, vc[2] * lit);
-      fill(0, 0, 0, 254 * fadeD);
-      sphere(CORE_R * gr * pulse, 14, 10);
-      // 4. 芯裡最熱的中心＋左上的小反光點
-      emissiveMaterial(lerp(vc[0], 255, 0.6) * lit, lerp(vc[1], 255, 0.6) * lit, lerp(vc[2], 255, 0.5) * lit);
-      sphere(CORE_R * 0.5 * gr * pulse, 10, 8);
-      push();
-      translate(-CORE_R * 0.38, -CORE_R * 0.42, CORE_R * 0.72);
-      emissiveMaterial(255, 255, 250);
-      sphere(CORE_R * 0.24, 6, 5);
-      pop();
-      // 5. 外圈加光（加法混色，夜裡比較明顯）
-      //    注意要重設自發光，不然會沿用上一行的白光，整顆變白
+    const k = constrain(g, 0, 1);
+    const out = g > 0.04;
+    // 核心色再飽和一點，才不會在米白身體上被洗成白色；熄滅時是灰灰的石英色
+    const avg = (cc[0] + cc[1] + cc[2]) / 3;
+    const vc = out ? cc.map((v) => constrain(avg + (v - avg) * 1.4, 0, 255)) : [150, 158, 164];
+    const lit = out ? 0.7 * (0.45 + 0.55 * k) : 0.5; // 自發光大約七成；能量低時暗一點，但不會消失
+    const pulse = 1 + 0.05 * Math.sin(T * 0.11 + this.ph);
+    push();
+    // [半徑, 透明度]：最裡面那層（透明度約 140）就是「芯」
+    for (const [rr, aa] of CORE_LAYERS) {
+      const a = (aa / 255) * fadeD;
+      const e = lit * a * 1.6;
+      emissiveMaterial(vc[0] * e, vc[1] * e, vc[2] * e);
+      fill(0, 0, 0, aa * fadeD);
+      sphere(rr * gr * (rr < 4 ? pulse : 1), 12, 9);
+    }
+    // 夜裡外面再加一圈很淡的光（加法混色）
+    if (out && night > 0.05) {
       blendMode(ADD);
-      const h = (0.06 + 0.18 * night) * k * fadeD;
+      const h = 0.18 * night * k * fadeD;
       emissiveMaterial(vc[0] * h, vc[1] * h, vc[2] * h);
       fill(0, 0, 0, 0);
       sphere(13 * gr * k, 10, 8);
@@ -1017,7 +1041,7 @@ class Creature {
       if (dis > 0) {
         rotateZ(s * 0.15); scale(1.15, 0.12, 1); ink(45, 50, 58); sphere(1.15, 5, 4);
       } else if (happy) {
-        rotateZ(s * -0.22); scale(1.35, 0.28, 1); ink(36, 40, 50); sphere(1.25, 6, 5);
+        this.drawArcEye(ink);
       } else if (isShocked) {
         rotateZ(s * 0.35); scale(1.25, 0.18, 1); ink(36, 40, 50); sphere(1.2, 6, 5);
       } else if (this.en <= 0.05 || (this.trait === 'sleepy' && c > 0.35)) {

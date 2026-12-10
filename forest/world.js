@@ -17,8 +17,36 @@ const TREE_TOP = -2200;
 const cx = (z) => 420 + 60 * Math.sin(z * 0.004);
 const hw = (z) => 88 + 14 * Math.sin(z * 0.011);
 const fh = (t) => H0 * Math.pow(1 - t, 1.85);
-const fpos = (f) => [Math.cos(f.a) * (R + 4), -f.h, Math.sin(f.a) * (R + 4)];
-const dpos = (d) => [Math.cos(d.a) * (R + 3), -d.h, Math.sin(d.a) * (R + 3)];
+// ★ 每一棵樹：trees[0] 是母樹，後面是周圍的巨木（buildWorld 裡填好）。
+//   真菌與蜜露都記得自己長在哪一棵樹上（t＝第幾棵，沒寫就是母樹）
+const trees = [];
+const treeOf = (o) => trees[o.t || 0] || { x: 0, z: 0, r: R };
+const fpos = (f) => { const T = treeOf(f); return [T.x + Math.cos(f.a) * (T.r + 4), -f.h, T.z + Math.sin(f.a) * (T.r + 4)]; };
+const dpos = (d) => { const T = treeOf(d); return [T.x + Math.cos(d.a) * (T.r + 3), -d.h, T.z + Math.sin(d.a) * (T.r + 3)]; };
+
+const MAX_FUNGI_PER_TREE = 4;
+const fungiOnTree = (i) => fungi.reduce((n, f) => n + ((f.t || 0) === i ? 1 : 0), 0);
+
+// 生物帶來的菌種在第 i 棵樹上落腳：從很小的一點開始長
+function plantFungus(i, x, y, z) {
+  const T = trees[i];
+  const f = { t: i, a: Math.atan2(z - T.z, x - T.x), h: constrain(-y, 70, 400), s: 0.05, hl: 0.9, fresh: true };
+  fungi.push(f);
+  return f;
+}
+
+// 開場時，離母樹最近的幾棵巨木上已經有一些菌落和蜜露（之前的樹醫帶過去的）
+function seedFarFungi() {
+  const near = trees.slice(1).map((T, k) => ({ i: k + 1, d: Math.hypot(T.x, T.z) }))
+    .sort((a, b) => a.d - b.d).slice(0, 6);
+  for (const { i } of near) {
+    const T = trees[i];
+    const face = Math.atan2(-T.z, -T.x); // 朝向母樹的那一面，從母樹附近看得到
+    const n = 1 + Math.floor(random(2));
+    for (let k = 0; k < n; k++) fungi.push({ t: i, a: face + random(-0.9, 0.9), h: random(90, 340), s: random(0.6, 1), hl: 0 });
+    drops.push({ t: i, a: face + random(-0.8, 0.8), h: random(80, 320), s: 1, ph: random(6) });
+  }
+}
 
 // 板根交錯的背風空腔（M2：休息與繁殖的地方），之後孵化與重生都在這裡
 const NEST = {
@@ -262,6 +290,20 @@ function buildWorld() {
   // 森林的地形用固定的亂數種子，每次打開都一樣；
   // 但生物的生活（新生物住哪、落木掉哪）要每次都不同，所以這裡換回真正的亂數。
   randomSeed(Math.floor(Math.random() * 1e9));
+
+  // ★ 樹的清單：母樹＋周圍巨木。巨木上的菌落每次打開都不太一樣（用真亂數）
+  //   也記下每棵樹的板根（角度、範圍、高度、厚度），讓鏡頭知道要避開
+  trees.push({ x: 0, z: 0, r: R, mother: true, fins: finAngs.slice(), rIn: R - 14, rOut: OUT + 10, h0: H0, w: 38 });
+  for (const f of farTrees) {
+    const s = f.r / R;
+    const a0 = f.x * 0.013 + f.z * 0.007;
+    trees.push({
+      x: f.x, z: f.z, r: f.r,
+      fins: [0, 1, 2, 3, 4].map((k) => -(a0 + (k * TWO_PI) / 5)), // 跟 buildFarFins 的 rotateY 方向相反
+      rIn: f.r - 12 * s, rOut: f.r + (OUT - R) * s, h0: H0 * s, w: 30 * s
+    });
+  }
+  seedFarFungi();
 }
 
 // ============================================================================
@@ -913,12 +955,13 @@ function drawLivingPlants() {
   endShape();
 }
 
-// 母樹上的木腐真菌（層層疊疊的層孔菌）與蜜露
+// 每棵樹上的木腐真菌（層層疊疊的層孔菌）與蜜露
 const SHELF = [[0, 0, 1.0], [-8, 9, 0.78], [7, 17, 0.66], [-3, -10, 0.72]];
 function drawTrunkLife() {
   for (const f of fungi) {
+    const T = treeOf(f);
     push();
-    translate(Math.cos(f.a) * (R + 1), -f.h, Math.sin(f.a) * (R + 1));
+    translate(T.x + Math.cos(f.a) * (T.r + 1), -f.h, T.z + Math.sin(f.a) * (T.r + 1));
     rotateY(HALF_PI - f.a);
     if (f.s > 0.03) {
       for (const sh of SHELF) {

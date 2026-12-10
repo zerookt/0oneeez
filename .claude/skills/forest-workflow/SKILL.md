@@ -52,6 +52,8 @@ Start-Process (Get-Command node).Source -ArgumentList @("$sk/serve.js", "`"$PWD`
 - **函式不要取 p5 已有的名字**（例如 `describe`），p5 全域模式會把它蓋掉，症狀是函式「沒反應」或回傳空。
 - 加法混色（`ADD`）的貼圖要做成**黑底**，黑＝不加光。
 - 半透明的東西要在不透明的之後畫，並 `drawingContext.depthMask(false)`；貼地的線要抬高幾單位，不然會被地面深度吃掉。
+- **p5 每次在不透明／透明之間切換時會自己 `depthMask(true)`**（`_applyColorBlend`），所以光寫 `depthMask(false)` 不一定有效。生物身體用 `creature.js` 的 `beginGlass()`（先畫一個看不見的透明點再關深度），之後要維持全部半透明（例如透明度用 254 不用 255）。半透明的生物要由遠到近排序再畫。
+- 用 `emissiveMaterial()` 之後，下一個物件會沿用同樣的自發光，要記得重設；p5 的自發光不會乘上透明度。
 - 世界地形用固定 `randomSeed(11)`；`buildWorld()` 最後會換回真亂數，生物的生活才會每次不同。
 - 聲音要等使用者第一次點擊／按鍵才能開（`Voice.unlocked`）。
 - `reduce` 在空陣列會出錯（例如所有生物都死了），要先檢查長度。

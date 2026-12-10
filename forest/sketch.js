@@ -68,6 +68,9 @@ function whatIsItDoing(c) {
   if (c.state === 'egg') return `在根洞的露卵裡重新凝聚（${Math.floor(c.eggP * 100)}%）· 點牠可以分一點光給牠`;
   if (globalQuakeT > 0) return '地在震動，牠把自己縮成一顆果凍球';
   if (branches.some((b) => b.state === 'warn' && b.t > 0 && Math.hypot(b.x - c.x, b.z - c.z) < b.len / 2 + 40)) return '頭上有枝幹要掉下來了！快帶牠飛開';
+  if (c.gift) return c.gift.t > 0 ? `正把光分給 ${c.gift.to.name}` : `飛向 ${c.gift.to.name}，準備把光分給牠`;
+  const giver = creatures.find((o) => o.gift && o.gift.to === c && o.gift.t > 0);
+  if (giver) return `${giver.name} 正把光分給牠`;
   if (c.dryT > 0) return '身體快乾掉了，撐不了多久';
   if (c.starveT > 0) return '核心的光熄了，撐不了多久';
   if (c.sun > 0.15 && c.hyd < 0.5) return '被光柱曬著，身體越來越乾';
@@ -75,6 +78,7 @@ function whatIsItDoing(c) {
   if (c.hyd < 0.3 && c.hyd < c.en) return '好渴，正下降到溪面補水';
   if (c.en <= 0.05) return '光快熄了，幾乎沒有力氣動';
   if (c.en < 0.28) return '肚子餓了，正在找真菌吃';
+  if (c.sowTo >= 0 && c.spore) return '身上沾著菌種，正飛去另一棵巨木';
   if (c.react > 0) return '被摸了一下，很開心';
   if (c.treatT > 0) return '正在把自己的光分給別人';
   switch (c.trait) {
@@ -116,7 +120,20 @@ function refreshCard() {
   $('cHydRow').hidden = gone;
   $('cHyd').style.width = (c.hyd * 100).toFixed(1) + '%';
   $('cHyd').style.background = c.hyd < 0.3 ? '#c9775f' : '#8fc7c9';
-  ui.cMeta.textContent = `設計者：${c.creator} · 第 ${c.lives} 生`;
+  // 跟誰最常交換光、身上有沒有菌種
+  const top = Object.entries(c.bonds).sort((a, b) => b[1] - a[1])[0];
+  ui.cMeta.textContent = `設計者：${c.creator} · 第 ${c.lives} 生` +
+    (top ? ` · 和${top[0].split(' ')[0]}交換過 ${top[1]} 次光` : '') +
+    (c.spore ? ' · 身上沾著菌種' : '');
+  // 分光按鈕
+  const plan = giftPlan();
+  const gb = $('cGift');
+  gb.hidden = !plan;
+  if (plan) {
+    const label = plan.from && plan.from.gift ? '光橋搭建中…' : plan.label;
+    if (gb.textContent !== label) gb.textContent = label;
+    gb.disabled = !!plan.none || !!(plan.from && plan.from.gift);
+  }
   ui.cMode.textContent = gone
     ? '牠現在沒辦法飛'
     : isGuiding() ? '你正帶著牠飛 · 放開按鍵幾秒後牠會自己生活' : '按 W A S D／方向鍵 帶牠飛';
@@ -133,11 +150,11 @@ function setHint() {
   } else if (sel) {
     t = touch
       ? '用右下方向鍵帶牠飛 · 再點牠一下＝摸摸牠 · 點空地＝放開'
-      : 'W S 前後 · A D／← → 左右 · ↑ ↓ 升降 · 再點牠＝摸摸牠 · Esc 放開';
+      : 'W A S D 帶牠飛 · 再點牠＝摸摸牠 · E 分光 · 拖曳或兩指滑動轉視角 · Esc 放開';
   } else {
     t = touch
       ? '拖曳轉視角 · 點一隻生物觀察牠 · 點樹上的菇＝餵食'
-      : '拖曳轉視角 · 滾輪遠近 · W A S D 走動 · 點一隻生物觀察牠 · 點樹上的菇＝餵食';
+      : '拖曳或兩指滑動轉視角 · 滾輪／捏合遠近 · W A S D 走動 · 點一隻生物觀察牠';
   }
   if (ui.hint.textContent !== t) ui.hint.textContent = t;
 }
@@ -195,9 +212,83 @@ function toggleSound() {
   if (Voice.on) audioReady();
 }
 
+// ★ 開場與按 R：鏡頭對準皮皮。鏡頭放在牠和溪流之間的斜側面，
+//   往林間看出去，不會一整面都是母樹的樹幹（以前開場看起來黑黑的）
+const START_VIEW = { yaw: -0.46, pitch: 0.14, camD: 175 };
+function focusStart() {
+  const p = creatures.find((c) => c.id === 1 && c.alive);
+  if (!p) {
+    selectCreature(null);
+    ({ tx, ty, tz, yaw, pitch, camD } = VIEW0);
+    return;
+  }
+  selectCreature(p);
+  ({ yaw, pitch, camD } = START_VIEW);
+  tx = p.x; ty = p.y; tz = p.z;
+  camEff = camD;
+}
+
 function resetView() {
-  selectCreature(null);
-  ({ tx, ty, tz, yaw, pitch, camD } = VIEW0);
+  focusStart();
+}
+
+// ★ 鏡頭不要卡進樹幹或板根裡（卡進去整個畫面會變成一片黑黑綠綠的樹皮）
+let camEff = 420; // 實際使用的鏡頭距離（被樹擋住時會比 camD 短）
+function camBlocked(x, y, z) {
+  for (const T of trees) {
+    const dx = x - T.x, dz = z - T.z, d = Math.hypot(dx, dz);
+    if (d < T.r + 16) return true;            // 樹幹
+    if (!T.fins || d > T.rOut + 14) continue;
+    // 板根：從樹幹往外越來越矮（跟 addOrganicFin 的形狀一樣）
+    const t = constrain((d - T.rIn) / (T.rOut - T.rIn), 0, 1);
+    if (-y > T.h0 * Math.pow(1 - t, 1.85) + 20) continue; // 鏡頭比這裡的板根高
+    const th = Math.atan2(dz, dx);
+    for (const a of T.fins) {
+      const da = angDiff(th, a);
+      if (Math.cos(da) > 0 && Math.abs(d * Math.sin(da)) < T.w + 14) return true;
+    }
+  }
+  return false;
+}
+function clearCamDist() {
+  const cp = Math.cos(pitch), sp = Math.sin(pitch);
+  const dx = cp * Math.sin(yaw), dz = cp * Math.cos(yaw);
+  for (let s = 24; s <= camD; s += 10) {
+    const y = min(ty - s * sp, -12);
+    if (camBlocked(tx + dx * s, y, tz + dz * s)) return max(14, s - 16);
+  }
+  return camD;
+}
+
+// ★ 光語交換：訪客按「分光」（E）
+//   選中的牠光夠多 → 分給最近的同伴；牠自己很暗 → 請附近光比較多的同伴分給牠
+const shortName = (c) => c.name.split(' ')[0];
+function giftPlan() {
+  const c = getSelectedCreature();
+  if (!c || !c.alive) return null;
+  const others = creatures.filter((o) => o !== c && o.alive);
+  if (!others.length) return null;
+  const dist = (o) => Math.hypot(o.x - c.x, o.y - c.y, o.z - c.z);
+  const nearest = (list) => list.reduce((a, b) => (dist(a) < dist(b) ? a : b));
+  if (c.en >= 0.35) {
+    const to = nearest(others);
+    return { from: c, to, label: `分光給${shortName(to)}` };
+  }
+  const rich = others.filter((o) => o.en > 0.45);
+  if (!rich.length) return { none: true, label: '大家的光都不夠' };
+  const from = nearest(rich);
+  return { from, to: c, label: `請${shortName(from)}分光` };
+}
+function doGift() {
+  const p = giftPlan();
+  if (!p) return;
+  if (p.none) { logEvent('大家的光都不太夠了，先去吃點真菌吧'); return; }
+  if (p.from.gift) return;
+  if (p.from.startGift(p.to, true)) {
+    guideUntil = 0; // 讓牠自己飛過去
+    logEvent(`${p.from.name} 飛向 ${p.to.name}，準備把光分給牠`);
+    refreshCard();
+  }
 }
 
 // 介面按鈕
@@ -205,6 +296,7 @@ $('cClose').addEventListener('click', () => selectCreature(null));
 $('cPrev').addEventListener('click', () => cycleCreature(-1));
 $('cNext').addEventListener('click', () => cycleCreature(1));
 $('cFace').addEventListener('click', toggleFace);
+$('cGift').addEventListener('click', doGift);
 ui.timeBtn.addEventListener('click', cycleTime);
 ui.soundBtn.addEventListener('click', toggleSound);
 ui.helpBtn.addEventListener('click', () => showIntro(ui.intro.hidden));
@@ -256,6 +348,8 @@ function setup() {
   if (selQ) {
     showIntro(false, false);
     selectCreature(creatures.find((c) => c.id === +selQ[1]) || null);
+  } else {
+    focusStart(); // ★ 預設：鏡頭對準皮皮
   }
   // 網址加 ?design 會直接打開孵育介面
   if (/design/.test(location.search)) { showIntro(false, false); openDesigner(); }
@@ -295,7 +389,9 @@ function updateWorld() {
   updateLife(); // 落木、地震（life.js）
 
   for (const f of fungi) {
-    f.s = min(1, f.s + 0.0003);
+    // 剛被帶來的新菌落長得比較快（約 15 秒長成），之後跟其他菌落一樣慢慢恢復
+    f.s = min(1, f.s + (f.fresh ? 0.001 : 0.0003));
+    if (f.fresh && f.s >= 1) f.fresh = false;
     if (f.s > 0.5) f.hl = max(0, f.hl - 0.0004);
   }
   for (const d of drops) d.s = min(1, d.s + 0.0012);
@@ -338,9 +434,12 @@ function draw() {
 
   updateWorld();
 
-  ex = tx + camD * Math.cos(pitch) * Math.sin(yaw);
-  ey = min(ty - camD * Math.sin(pitch), -12);
-  ez = tz + camD * Math.cos(pitch) * Math.cos(yaw);
+  // 被樹幹擋住時立刻拉近；沒擋住了再慢慢退回原本的距離
+  const want = clearCamDist();
+  camEff = want < camEff ? want : lerp(camEff, want, 0.06);
+  ex = tx + camEff * Math.cos(pitch) * Math.sin(yaw);
+  ey = min(ty - camEff * Math.sin(pitch), -12);
+  ez = tz + camEff * Math.cos(pitch) * Math.cos(yaw);
 
   if (globalQuakeT > 0) shake = max(shake, (globalQuakeT / 40) * 9);
   shake *= 0.93;
@@ -359,7 +458,10 @@ function draw() {
   drawAtmosphere();
 
   lights3();
-  for (const c of creatures) c.render();
+  // 半透明的身體要「先畫遠的、再畫近的」，近的才會正確地蓋在遠的前面
+  const camDist = (c) => (c.x - ex) ** 2 + (c.y - ey) ** 2 + (c.z - ez) ** 2;
+  const order = creatures.slice().sort((a, b) => camDist(b) - camDist(a));
+  for (const c of order) c.render();
   if (designerOpen && draft) draft.render();
 
   drawFog();
@@ -495,8 +597,24 @@ function mouseReleased() {
   if (press.moved < 6) handleTap();
   press = null;
 }
+// ★ 筆電觸控板：兩指滑動＝轉視角，兩指捏合＝拉近拉遠；一般滑鼠滾輪＝拉近拉遠
+//   瀏覽器分不出「觸控板」和「滑鼠」，只能從滾動量猜：
+//   觸控板會有左右方向的量、或每次只滾一點點；滑鼠滾輪一格通常是 100 左右
+let padUntil = 0;
 function mouseWheel(e) {
   if (isUI(e)) return;
+  if (e.ctrlKey) {
+    // 兩指捏合：瀏覽器會把它變成「按著 Ctrl 的滾輪」
+    camD = constrain(camD * Math.exp(e.deltaY * 0.012), 120, 1200);
+    return false;
+  }
+  const looksPad = e.deltaMode === 0 && (e.deltaX !== 0 || Math.abs(e.deltaY) < 40);
+  if (looksPad) padUntil = millis() + 500; // 一串連續的觸控板滑動，中間不要突然變回縮放
+  if (looksPad || millis() < padUntil) {
+    yaw += e.deltaX * 0.005;
+    pitch = constrain(pitch - e.deltaY * 0.004, -0.45, 1.35);
+    return false;
+  }
   camD = constrain(camD * Math.exp(e.delta * 0.001), 120, 1200);
   return false;
 }
@@ -563,6 +681,7 @@ function keyPressed() {
   if (key === 'm' || key === 'M') { toggleSound(); return false; }
   if (key === 'b' || key === 'B') { openDesigner(); return false; }
   if (key === 'f' || key === 'F') { toggleFace(); return false; }
+  if (key === 'e' || key === 'E') { doGift(); return false; }
   if (key === 'q' || key === 'Q') { treefallQuake(); return false; }
   if (key === 'r' || key === 'R') { resetView(); return false; }
   if (key === 'h' || key === 'H' || key === '?') { showIntro(true); return false; }

@@ -10,6 +10,19 @@ const LOBES = [
   [14, -8, -4, 9.5], [0, -16, -4, 9], [0, 0, 0, 13.5]
 ];
 const STR = [[-11, -5, -9], [11, -5, -9], [-9, 8, -9], [9, 8, -9]];
+const FACE_SCALE = 1.25; // 五官放大一點，才不會被雲霧身體吃掉
+
+// ★ p5 1.9 的坑：每次從「不透明」切換到「透明」（或反過來）畫東西時，
+//   p5 會自己把深度寫入（depthMask）打開。結果半透明的身體偷偷擋住了裡面的核心和臉。
+//   解法：先畫一個看不見的透明小點，讓 p5 先切換完，再關掉深度寫入；
+//   之後只要一直畫半透明的東西，就不會再被打開。
+function beginGlass() {
+  push();
+  fill(0, 0, 0, 1);
+  sphere(0.001, 3, 2);
+  pop();
+  drawingContext.depthMask(false);
+}
 
 // ★ M5：生與死的時間（單位：幀，60 幀約 1 秒）
 const STARVE_FRAMES = 1500;  // 能量歸零後撐多久（約 25 秒）
@@ -17,6 +30,15 @@ const DRY_FRAMES = 1200;     // 水分歸零後撐多久（約 20 秒）
 const DIE_FRAMES = 150;      // 身體散成霧的時間
 const REACH_FRAMES = 100;    // 菌絲從母樹伸過來接晶核的時間
 const EGG_FRAMES = 2700;     // 露卵自己重新凝聚要多久（約 45 秒）
+// ★ 光語交換的參數
+const GIFT_MIN_EN = 0.22;     // 自己的光少於這個就分不出去了
+const GIFT_GAP = 0.25;        // 對方比自己暗這麼多，才會主動分光
+const GIFT_AMOUNT = 0.16;     // 一次分多少
+const GIFT_FRAMES = 70;       // 光橋要搭多久（約 1 秒）
+const GIFT_REACH = 75;        // 兩隻要靠多近才搭得起光橋
+const GIFT_COOLDOWN = 1200;   // 分完之後，約 20 秒內不會再主動分
+const GIFT_WILLING = { healer: 1, curious: 0.7, guide: 0.5, shy: 0.25, sleepy: 0.2 };
+
 const DEATH_TEXT = {
   treefall: '被落下的枝幹砸散了',
   starve: '的核心光熄滅了，身體散成了霧',
@@ -86,6 +108,18 @@ class Creature {
     this.path = null;     // 晶核回家的菌絲路徑
     this.pathS = 0;
     this.slot = -1;       // 在根洞的第幾個位置
+
+    // ★ 光語交換（M2：光是這個世界的語言）：把自己的核心光分給同伴
+    this.gift = null;                 // 正在進行的分光 { to, t }
+    this.giftCD = random(600, 1500);  // 多久之後才會再主動分光
+    this.owe = null;                  // 上一次分光給我的是誰（下次牠虛弱時，我會優先回送）
+    this.bonds = {};                  // 跟誰交換過幾次光 { 名字: 次數 }
+
+    // ★ 傳遞菌種（M2 生態位：在樹與樹之間傳遞有益菌種）
+    this.spore = null;    // 身上沾著的菌種 { from: 從第幾棵樹來 }
+    this.sowTo = -1;      // 正要飛去播種的樹（-1＝沒有）
+    this.sowT = 0;
+    this.sown = 0;        // 一共幫幾棵樹種過菌
   }
 
   // 真正「活著、在森林裡行動」的狀態（不在卵裡、也沒有散成霧）
@@ -96,6 +130,9 @@ class Creature {
   // ---------------------------------------------------------------- 死亡與重生
   die(cause) {
     if (!this.alive) return;
+    this.gift = null;
+    this.spore = null;
+    this.sowTo = -1;
     this.state = 'dying';
     this.stateT = 0;
     this.deathCause = cause;
@@ -293,6 +330,97 @@ class Creature {
     }
   }
 
+  // ---------------------------------------------------------------- 光語交換
+  // 開始把光分給 other。byVisitor＝是訪客按下「分光」叫牠做的
+  startGift(other, byVisitor = false) {
+    if (!this.alive || !other || other === this || !other.alive || this.gift) return false;
+    if (this.en < GIFT_MIN_EN) return false;
+    this.gift = { to: other, t: 0, visitor: byVisitor };
+    this.giftCD = GIFT_COOLDOWN;
+    speak(this, 'greet', 0.6);
+    return true;
+  }
+
+  updateGift() {
+    const g = this.gift;
+    const o = g.to;
+    if (!o.alive) { this.gift = null; return; }
+    const d = Math.hypot(o.x - this.x, o.y - this.y, o.z - this.z);
+    // 要靠得夠近，兩顆核心之間才搭得起光橋
+    if (d > GIFT_REACH) {
+      g.wait = (g.wait || 0) + 1;
+      if (g.wait > 600) this.gift = null; // 追了 10 秒還追不到，就算了
+      return;
+    }
+    g.t++;
+    this.react = max(this.react, 8);
+    if (frameCount % 3 === 0) flow.push({ x: this.x, y: this.y, z: this.z, target: o, c: [...this.coreColor] });
+    if (g.t < GIFT_FRAMES) return;
+
+    // 光送到了：我少一點，牠多一點
+    const amt = min(GIFT_AMOUNT, this.en - 0.08);
+    this.en -= amt;
+    o.en = min(1, o.en + amt);
+    o.react = 60;
+    o.glow = min(1.3, o.glow + 0.4);
+    o.owe = this;
+    if (this.owe === o) this.owe = null; // 回送了，這份情還清了
+    this.bonds[o.name] = (this.bonds[o.name] || 0) + 1;
+    o.bonds[this.name] = (o.bonds[this.name] || 0) + 1;
+    speak(o, 'joy', 0.7);
+    for (let i = 0; i < 14; i++) {
+      const a = random(TWO_PI), s = random(0.5, 1.8);
+      sparks.push({ x: o.x, y: o.y, z: o.z, vx: Math.cos(a) * s, vy: random(-1.6, -0.3), vz: Math.sin(a) * s, life: 1, r: random(1.4, 2.6), c: [...this.coreColor] });
+    }
+    const n = this.bonds[o.name];
+    if (g.visitor || n === 1 || n % 5 === 0) {
+      logEvent(n === 1 ? `${this.name} 第一次把光分給了 ${o.name}` : `${this.name} 把光分給了 ${o.name}（第 ${n} 次）`);
+    }
+    this.gift = null;
+  }
+
+  // 要不要主動分光給最近的同伴？（個性越溫柔越願意；欠過人情的一定回送）
+  considerGift(nearest, nearestD) {
+    if (this.gift || this.giftCD > 0 || !nearest || nearestD > 220) return;
+    if (this.en < 0.5 || nearest.en > this.en - GIFT_GAP) return;
+    const owed = this.owe === nearest;
+    if (owed || random() < (GIFT_WILLING[this.trait] || 0.5)) this.startGift(nearest);
+    else this.giftCD = 300; // 這次先不送，過一陣子再看看
+  }
+
+  // ---------------------------------------------------------------- 傳遞菌種
+  // 帶著菌種經過另一棵菌落還很少的巨木時，就把菌種留在樹皮上
+  trySow() {
+    for (let i = 0; i < trees.length; i++) {
+      if (i === this.spore.from) continue;
+      const T = trees[i];
+      if (Math.hypot(this.x - T.x, this.z - T.z) - T.r > 70) continue;
+      if (fungiOnTree(i) >= MAX_FUNGI_PER_TREE) continue;
+      const f = plantFungus(i, this.x, this.y, this.z);
+      const p = fpos(f);
+      for (let k = 0; k < 12; k++) flow.push({ x: this.x, y: this.y, z: this.z, target: { x: p[0], y: p[1], z: p[2] }, c: [150, 245, 175] });
+      this.react = 50;
+      this.spore = null;
+      this.sowTo = -1;
+      this.sown++;
+      speak(this, 'joy', 0.5);
+      logEvent(i === 0 ? `${this.name} 把菌種帶回了母樹` : `${this.name} 把菌種帶到了另一棵巨木上，新的菌落開始長了`);
+      return;
+    }
+  }
+
+  // 選一棵菌落最少、又不太遠的樹，當作播種旅行的目的地
+  pickSowTree() {
+    let best = -1, bs = 1e9;
+    for (let i = 1; i < trees.length; i++) {
+      if (i === this.spore.from || fungiOnTree(i) >= MAX_FUNGI_PER_TREE) continue;
+      const T = trees[i];
+      const score = Math.hypot(T.x - this.x, T.z - this.z) + fungiOnTree(i) * 300;
+      if (score < bs) { bs = score; best = i; }
+    }
+    return best;
+  }
+
   update(all, isManual, guideVec) {
     // 還在露卵裡：不動，等時間到破卵
     if (this.hatchT > 0) {
@@ -319,6 +447,11 @@ class Creature {
     this.dryT = this.hyd <= 0.001 ? this.dryT + 1 : max(0, this.dryT - 3);
     if (this.starveT > STARVE_FRAMES) { this.die('starve'); return; }
     if (this.dryT > DRY_FRAMES) { this.die('dry'); return; }
+
+    // ★ 分光與播種（訪客帶著牠飛的時候也會發生）
+    if (this.giftCD > 0) this.giftCD--;
+    if (this.gift) this.updateGift();
+    if (this.spore) this.trySow();
 
     // 1. 地震防禦狀態
     if (globalQuakeT > 0) {
@@ -364,7 +497,21 @@ class Creature {
 
       // ★ M5：口渴而且比肚子餓更急 → 先下降到溪面補水（M2：脫水時立即下降掠過溪面）
       const thirsty = this.hyd < 0.3 && this.hyd < this.en;
-      if (thirsty) {
+      // 身上有菌種的時候，好奇、領航、樹醫的個性偶爾會出發，把它帶到別棵樹上
+      if (this.spore && this.sowTo < 0 && this.trait !== 'sleepy' && this.trait !== 'shy' && random() < 0.003) {
+        this.sowTo = this.pickSowTree();
+        this.sowT = 0;
+        if (this.sowTo >= 0 && this.id === selectedId) logEvent(`${this.name} 身上沾著菌種，出發去找另一棵巨木`);
+      }
+      const gt = this.gift && this.gift.to;
+      if (gt) {
+        // 正在分光：飛到同伴身邊，停在旁邊
+        this.curl = max(0, this.curl - 0.06);
+        const dx = gt.x - this.x, dy = gt.y - this.y, dz = gt.z - this.z;
+        const d = Math.hypot(dx, dy, dz) || 1;
+        const k = d > 42 ? 0.3 : -0.08;
+        ax += (dx / d) * k; ay += (dy / d) * k; az += (dz / d) * k;
+      } else if (thirsty) {
         this.curl = max(0, this.curl - 0.05);
         const wz = this.z + Math.sin(frameCount * 0.01 + this.ph) * 40;
         ax += (cx(wz) - this.x) * 0.006;
@@ -386,7 +533,20 @@ class Creature {
           ay += ((bestP[1] - this.y) / d) * 0.42;
           az += ((bestP[2] - this.z) / d) * 0.42;
         }
+      } else if (this.sowTo >= 0 && this.spore) {
+        // 播種旅行：飛向目標巨木的樹幹（碰到樹幹附近就會自動留下菌種，見 trySow）
+        this.curl = max(0, this.curl - 0.04);
+        const T = trees[this.sowTo];
+        const dx = T.x - this.x, dz = T.z - this.z, d = Math.hypot(dx, dz) || 1;
+        const gx = T.x - (dx / d) * (T.r + 40), gz = T.z - (dz / d) * (T.r + 40);
+        const gl = Math.hypot(gx - this.x, gz - this.z) || 1;
+        ax += ((gx - this.x) / gl) * 0.3;
+        az += ((gz - this.z) / gl) * 0.3;
+        ay += (-150 - this.y) * 0.004;
+        if (++this.sowT > 2400) this.sowTo = -1; // 40 秒還沒到，就先放棄
       } else {
+        this.sowTo = -1;
+        this.considerGift(nearest, nearestD);
         // 依個性展現獨特行為
         this.wanderAng += Math.sin(frameCount * 0.015 + this.ph) * 0.04;
         const roamX = this.home.x + Math.cos(this.wanderAng) * 110;
@@ -557,6 +717,8 @@ class Creature {
           f.s -= 0.005;
           f.hl = min(1, f.hl + 0.01);
           this.en = min(1, this.en + 0.0028);
+          // 吃真菌的時候，身上會沾到菌種（之後可能被帶到別棵樹上）
+          if (!this.spore && random() < 0.004) this.spore = { from: f.t || 0 };
           if (frameCount % 3 === 0) flow.push({ x: p[0], y: p[1], z: p[2], target: this, c: [175, 245, 195] });
         }
       }
@@ -587,25 +749,25 @@ class Creature {
   }
 
   // 平常（沒有特別情緒時）的眼睛：依設計者選的樣式畫
-  drawCalmEye(s, lookX, lookY) {
+  drawCalmEye(s, lookX, lookY, ink = fill) {
     const st = this.face.eyes;
-    if (st === 'smile') { rotateZ(s * -0.22); scale(1.35, 0.28, 1); fill(36, 40, 50); sphere(1.25, 6, 5); return; }
-    if (st === 'sleepy') { scale(1.25, 0.5, 1); fill(36, 40, 50); sphere(1.2, 7, 5); return; }
-    if (st === 'dot') { fill(30, 34, 44); sphere(0.85, 6, 5); return; }
+    if (st === 'smile') { rotateZ(s * -0.22); scale(1.35, 0.28, 1); ink(36, 40, 50); sphere(1.25, 6, 5); return; }
+    if (st === 'sleepy') { scale(1.25, 0.5, 1); ink(36, 40, 50); sphere(1.2, 7, 5); return; }
+    if (st === 'dot') { ink(30, 34, 44); sphere(0.85, 6, 5); return; }
     const big = st === 'big';
     scale(big ? 1.3 : 1.05, big ? 1.55 : 1.2, 1);
-    fill(32, 36, 46);
+    ink(32, 36, 46);
     sphere(1.24, 7, 6);
     if (this.en > 0.08) {
       push();
       translate(s * 0.36 + lookX * 0.35, -0.4 + lookY * 0.35, 0.94);
-      fill(255, 255, 255, 240);
+      ink(255, 255, 255, 240);
       sphere(0.4, 5, 4);
       pop();
       if (big) {
         push();
         translate(-s * 0.4, 0.45, 0.9);
-        fill(255, 255, 255, 200);
+        ink(255, 255, 255, 200);
         sphere(0.22, 4, 3);
         pop();
       }
@@ -616,21 +778,24 @@ class Creature {
   drawMouth(happy, shocked) {
     const st = this.face.mouth;
     if (st === 'none') return; // M2 設定：牠其實用體表吸收養分，不一定需要嘴
+    const fa = this.fa != null ? this.fa : 1;
+    const ink = (r, g, b) => fill(r, g, b, 255 * fa);
     push();
-    translate(0, 4.1, 12.6);
-    if (happy) { scale(1.7, 1.3, 0.45); fill(235, 105, 130); sphere(1.1, 6, 5); }
-    else if (shocked) { scale(1.1, 1.2, 0.5); fill(195, 95, 115); sphere(0.9, 6, 5); }
-    else if (st === 'o') { scale(0.9, 1.05, 0.45); fill(205, 105, 125); sphere(0.85, 6, 5); }
+    translate(0, 4.4, 14.1);
+    scale(FACE_SCALE);
+    if (happy) { scale(1.7, 1.3, 0.45); ink(235, 105, 130); sphere(1.1, 6, 5); }
+    else if (shocked) { scale(1.1, 1.2, 0.5); ink(195, 95, 115); sphere(0.9, 6, 5); }
+    else if (st === 'o') { scale(0.9, 1.05, 0.45); ink(205, 105, 125); sphere(0.85, 6, 5); }
     else if (st === 'cat') {
       for (const s of [-1, 1]) {
         push();
         translate(s * 0.85, 0, 0);
         scale(1, 0.62, 0.4);
-        fill(215, 115, 135);
+        ink(215, 115, 135);
         sphere(0.82, 6, 4);
         pop();
       }
-    } else { scale(1.4, 0.55, 0.4); fill(220, 120, 140); sphere(0.95, 5, 4); }
+    } else { scale(1.4, 0.55, 0.4); ink(220, 120, 140); sphere(0.95, 5, 4); }
     pop();
   }
 
@@ -677,11 +842,12 @@ class Creature {
     // 被選中觀察時，腳下淡淡的識別光圈
     if (isSel) {
       push();
+      translate(0, 26 * this.size * this.grow, 0); // 放在身體下方，不要橫切過臉
       rotateX(HALF_PI);
       noFill();
       stroke(this.coreColor[0], this.coreColor[1], this.coreColor[2], 145);
       strokeWeight(1.8);
-      circle(0, 0, 44 * this.size + Math.sin(T * 0.08) * 3);
+      circle(0, 0, 36 * this.size + Math.sin(T * 0.08) * 3);
       noStroke();
       pop();
     }
@@ -724,7 +890,9 @@ class Creature {
     }
 
     // 半透明雲霧身體
-    drawingContext.depthMask(false);
+    // ★ 核心的光會從身體裡透出來：越靠近中心的囊泡被照得越亮，夜裡更明顯
+    beginGlass();
+    const inner = g * (0.22 + 0.32 * night);
     for (let i = 0; i < LOBES.length; i++) {
       const l = LOBES[i];
       const v = (i % 4) * 3 - 4;
@@ -737,6 +905,10 @@ class Creature {
         l[1] * m + Math.cos(T * 0.025 + i * 2) * 0.7 - dis * dis * 26,
         l[2] * m
       );
+      if (inner > 0.02) {
+        const near = 0.35 + 0.65 * (1 - constrain(Math.hypot(l[0], l[1], l[2]) / 22, 0, 1));
+        emissiveMaterial(cc[0] * inner * near, cc[1] * inner * near, cc[2] * inner * near);
+      }
       fill(
         constrain(bc[0] + v, 0, 255),
         constrain(bc[1] + v, 0, 255),
@@ -746,6 +918,44 @@ class Creature {
       sphere(r, 11, 8);
       pop();
     }
+
+    // 正中心的發光核心（★ 加大：實心的光核＋染色的光暈＋夜裡的外圈光）
+    // 要在臉之前畫，臉才會疊在最上面
+    const gr = 1 + 0.06 * Math.sin(T * 0.07 + this.ph);
+    push();
+    if (g <= 0.04) {
+      // 熄滅的核心：只剩灰灰的石英
+      fill(120, 128, 134, 190 * (1 - dis));
+      sphere(2.6 * gr, 8, 6);
+    } else {
+      const k = constrain(g, 0, 1);
+      const pulse = 1 + 0.08 * Math.sin(T * 0.11 + this.ph);
+      // 核心色再飽和一點，才不會在米白身體上被洗成白色
+      const avg = (cc[0] + cc[1] + cc[2]) / 3;
+      const vc = cc.map((v) => constrain(avg + (v - avg) * 1.4, 0, 255));
+      // fill 用黑色＋自發光：顏色完全是牠自己的光，不被環境光照白
+      emissiveMaterial(vc[0] * 0.9 * k, vc[1] * 0.9 * k, vc[2] * 0.9 * k);
+      // 三層由外而內、一層比一層濃的光暈，邊緣才不會像靶心一樣一圈一圈
+      for (const [rr, aa] of [[9, 40], [7.4, 55], [5.9, 75]]) {
+        fill(0, 0, 0, aa * k);
+        sphere(rr * gr * (0.55 + 0.45 * k), 10, 8);
+      }
+      emissiveMaterial(vc[0], vc[1], vc[2]);
+      fill(0, 0, 0, 254 * min(1, k * 1.8)); // 254 而不是 255：維持「半透明」，才不會又把深度寫入打開
+      sphere(4.2 * gr * pulse * (0.6 + 0.4 * k), 10, 8);
+      // 正中間最亮的一點
+      emissiveMaterial(255, lerp(vc[1], 255, 0.6), lerp(vc[2], 255, 0.5));
+      sphere(1.7 * gr * pulse * k, 8, 6);
+      // 外圈的淡淡光暈（加法混色：只加上一點核心色，夜裡比較明顯）
+      // 注意要重設自發光，不然會沿用上一行的白光，整顆變白
+      blendMode(ADD);
+      const h = (0.07 + 0.2 * night) * k;
+      emissiveMaterial(vc[0] * h, vc[1] * h, vc[2] * h);
+      fill(0, 0, 0, 0);
+      sphere(13 * gr * k, 10, 8);
+      blendMode(BLEND);
+    }
+    pop();
 
     // 治療波紋
     if (this.treatT > 0) {
@@ -763,27 +973,35 @@ class Creature {
     }
 
     // 表情（雙眼高光、腮紅、嘴巴）
+    // ★ 臉貼在身體正面的表面上、放大一點；轉到背對鏡頭時淡出，不會從背後透出來
     const isShocked = globalQuakeT > 0;
     const blink = ((T + this.id * 37) % 230) < 7;
     const lookX = constrain(this.vx * 0.12, -0.5, 0.5);
     const lookY = constrain(this.vy * 0.12, -0.4, 0.4);
+    const toCam = Math.hypot(ex - this.x, ez - this.z) || 1;
+    const facing = (Math.sin(this.yaw) * (ex - this.x) + Math.cos(this.yaw) * (ez - this.z)) / toCam;
+    const fa = constrain((facing + 0.3) / 0.45, 0, 1); // 1＝面向鏡頭，0＝背對
+    this.fa = fa;
+    if (fa > 0.02) {
+    const ink = (r, gg, b, a = 255) => fill(r, gg, b, a * fa);
 
     // 散成霧的前段：閉上眼睛；之後臉也跟著淡去
     for (const s of (dis < 0.35 ? [-1, 1] : [])) {
       push();
-      translate(s * 4.4 + lookX * 0.3, -1 + lookY * 0.3, 11.9);
+      translate(s * 4.7 + lookX * 0.3, -1 + lookY * 0.3, 13.7);
+      scale(FACE_SCALE);
       if (dis > 0) {
-        rotateZ(s * 0.15); scale(1.15, 0.12, 1); fill(45, 50, 58); sphere(1.15, 5, 4);
+        rotateZ(s * 0.15); scale(1.15, 0.12, 1); ink(45, 50, 58); sphere(1.15, 5, 4);
       } else if (happy) {
-        rotateZ(s * -0.22); scale(1.35, 0.28, 1); fill(36, 40, 50); sphere(1.25, 6, 5);
+        rotateZ(s * -0.22); scale(1.35, 0.28, 1); ink(36, 40, 50); sphere(1.25, 6, 5);
       } else if (isShocked) {
-        rotateZ(s * 0.35); scale(1.25, 0.18, 1); fill(36, 40, 50); sphere(1.2, 6, 5);
+        rotateZ(s * 0.35); scale(1.25, 0.18, 1); ink(36, 40, 50); sphere(1.2, 6, 5);
       } else if (this.en <= 0.05 || (this.trait === 'sleepy' && c > 0.35)) {
-        rotateZ(s * 0.15); scale(1.15, 0.12, 1); fill(45, 50, 58); sphere(1.15, 5, 4);
+        rotateZ(s * 0.15); scale(1.15, 0.12, 1); ink(45, 50, 58); sphere(1.15, 5, 4);
       } else if (blink || this.en < 0.25) {
-        scale(1.2, this.en < 0.25 ? 0.36 : 0.18, 1); fill(36, 40, 50); sphere(1.2, 6, 5);
+        scale(1.2, this.en < 0.25 ? 0.36 : 0.18, 1); ink(36, 40, 50); sphere(1.2, 6, 5);
       } else {
-        this.drawCalmEye(s, lookX, lookY);
+        this.drawCalmEye(s, lookX, lookY, ink);
       }
       pop();
 
@@ -791,33 +1009,17 @@ class Creature {
       const bl = this.face.blush;
       if (bl) {
         push();
-        translate(s * 8.2, 3.1, 8.6);
+        translate(s * 8.6, 3.3, 11.6);
+        rotateY(s * 0.55); // 順著臉頰的弧度
         scale(happy ? 1.35 : 1, 0.65, 0.35);
-        fill(bl[0], max(0, bl[1] - (happy ? 20 : 0)), bl[2], happy ? 240 : 170);
-        sphere(2.8, 6, 5);
+        ink(bl[0], max(0, bl[1] - (happy ? 20 : 0)), bl[2], happy ? 240 : 190);
+        sphere(3.0, 6, 5);
         pop();
       }
     }
 
-    if (dis < 0.35) this.drawMouth(happy, isShocked);
-
-    // 正中心發光核心＋層層光暈
-    const gr = 1 + 0.06 * Math.sin(T * 0.07 + this.ph);
-    push();
-    if (g <= 0.04) {
-      fill(108, 118, 125, 95);
-      sphere(0.18 * gr, 5, 4);
-    } else {
-      emissiveMaterial(cc[0] * g, cc[1] * g, cc[2] * g);
-      fill(cc[0], cc[1], cc[2], 42);
-      sphere(0.15 * gr, 5, 4);
-      blendMode(ADD);
-      if (g > 0.08) { const l1 = constrain((g - 0.08) / 0.35, 0, 1); fill(cc[0], cc[1], cc[2], 165 * l1); sphere(2.0 * gr * l1, 7, 5); }
-      if (g > 0.28) { const l2 = constrain((g - 0.28) / 0.35, 0, 1); fill(cc[0], cc[1], cc[2], 85 * l2); sphere(3.8 * gr * l2, 7, 5); }
-      if (g > 0.55) { const l3 = constrain((g - 0.55) / 0.35, 0, 1); fill(cc[0], cc[1], cc[2], 40 * l3); sphere(6.2 * gr * l3, 8, 6); }
-      blendMode(BLEND);
+    if (dis < 0.35 && fa > 0.02) this.drawMouth(happy, isShocked);
     }
-    pop();
 
     drawingContext.depthMask(true);
     pop();

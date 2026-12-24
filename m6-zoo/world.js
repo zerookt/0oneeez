@@ -294,14 +294,16 @@ function buildWorld() {
 
   // ★ 樹的清單：母樹＋周圍巨木。巨木上的菌落每次打開都不太一樣（用真亂數）
   //   也記下每棵樹的板根（角度、範圍、高度、厚度），讓鏡頭知道要避開
-  trees.push({ x: 0, z: 0, r: R, mother: true, fins: finAngs.slice(), rIn: R - 14, rOut: OUT + 10, h0: H0, w: 38 });
+  //   fw／fc／fs＝板根底部的厚度、左右彎的幅度、形狀的亂數（跟 buildMainFins／buildFarFins 一樣），
+  //   生物的碰撞（creature.js 的 avoidFins）用這些數字算出跟畫面上一樣的板根形狀
+  trees.push({ x: 0, z: 0, r: R, mother: true, fins: finAngs.slice(), rIn: R - 14, rOut: OUT + 10, h0: H0, w: 38, fw: 24, fc: 14, fs: 0.9 });
   for (const f of farTrees) {
     const s = f.r / R;
     const a0 = f.x * 0.013 + f.z * 0.007;
     trees.push({
       x: f.x, z: f.z, r: f.r,
       fins: [0, 1, 2, 3, 4].map((k) => -(a0 + (k * TWO_PI) / 5)), // 跟 buildFarFins 的 rotateY 方向相反
-      rIn: f.r - 12 * s, rOut: f.r + (OUT - R) * s, h0: H0 * s, w: 30 * s
+      rIn: f.r - 12 * s, rOut: f.r + (OUT - R) * s, h0: H0 * s, w: 30 * s, fw: 20 * s, fc: 10 * s, fs: 1.1
     });
   }
   seedFarFungi();

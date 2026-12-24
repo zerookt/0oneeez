@@ -646,7 +646,9 @@ class Creature {
           }
         } else if (this.trait === 'shy') {
           this.curl = max(0, this.curl - 0.04);
-          if (nearest && nearestD < 115) {
+          // ★ 12/24：躲離家太遠就不再往外躲，改成繞回家（以前會一路被追到地圖邊緣卡住）
+          const farFromHome = Math.hypot(this.x - this.home.x, this.z - this.home.z) > 300;
+          if (nearest && nearestD < 115 && !farFromHome) {
             // 害羞往外躲開一點，並吐出光泡
             ax -= ((nearest.x - this.x) / nearestD) * 0.26;
             az -= ((nearest.z - this.z) / nearestD) * 0.26;
@@ -698,6 +700,11 @@ class Creature {
         }
       }
 
+      // ★ 12/24：靠近地圖邊緣時，慢慢被拉回森林裡（不會貼著邊界牆卡住）
+      const EDGE = 1150;
+      if (Math.abs(this.x) > EDGE) ax -= Math.sign(this.x) * (Math.abs(this.x) - EDGE) * 0.004;
+      if (Math.abs(this.z) > EDGE) az -= Math.sign(this.z) * (Math.abs(this.z) - EDGE) * 0.004;
+
       // ★ M5：鏡頭感應的手心光（sense.js）：好奇的靠過來、害羞的躲開
       if (typeof senseSteer === 'function') {
         const s = senseSteer(this);
@@ -728,6 +735,7 @@ class Creature {
     if (r < R + 28) {
       this.x *= (R + 28) / r;
       this.z *= (R + 28) / r;
+      this.slideAround(0, 0);
     }
     for (const f of farTrees) {
       const dx = this.x - f.x, dz = this.z - f.z;
@@ -735,8 +743,10 @@ class Creature {
       if (dd < f.r + 24) {
         this.x = f.x + (dx / dd) * (f.r + 24);
         this.z = f.z + (dz / dd) * (f.r + 24);
+        this.slideAround(f.x, f.z);
       }
     }
+    this.avoidFins(); // ★ 12/24：板根也會擋住牠（以前只有樹幹會擋，牠常常飄進板根裡）
     this.y = constrain(this.y, -920, -18 - groundY(this.x, this.z));
     this.x = constrain(this.x, -1350, 1350);
     this.z = constrain(this.z, -1350, 1350);
@@ -799,6 +809,70 @@ class Creature {
       if (this.y > -34 && Math.abs(this.x - cx(this.z)) < hw(this.z) + 10) {
         this.hyd = min(1, this.hyd + 0.008);
         if (frameCount % 20 === 0) ripples.push({ x: this.x, z: this.z, t: 0, water: true });
+      }
+    }
+  }
+
+  // ★ 12/24：撞到樹幹時，順著樹幹的弧度往旁邊滑，繞過去。
+  //   （以前只會被推回外面；要去的地方剛好在樹幹正後面時，牠會一直貼著樹幹推、動不了）
+  slideAround(cx0, cz0) {
+    const dx = this.x - cx0, dz = this.z - cz0, d = Math.hypot(dx, dz) || 1;
+    const nx = dx / d, nz = dz / d;           // 從樹幹中心往外的方向
+    const vn = this.vx * nx + this.vz * nz;
+    if (vn < 0) { this.vx -= vn * nx; this.vz -= vn * nz; } // 撞進樹幹的那部分速度歸零
+    const ux = -nz, uz = nx;                  // 沿著樹幹表面的方向
+    const vt = this.vx * ux + this.vz * uz;
+    const s = Math.abs(vt) > 0.05 ? Math.sign(vt) : (this.id % 2 ? 1 : -1); // 本來往哪邊偏，就往哪邊繞
+    this.vx += ux * s * 0.5;
+    this.vz += uz * s * 0.5;
+  }
+
+  // ★ 板根碰撞：板根像一片從樹幹長出來的牆，越往外越矮，底部厚、頂端薄，還會左右彎。
+  //   這裡用跟 world.js 的 addOrganicFin 一模一樣的算法，算出「牠所在的位置，板根有多高、多厚」；
+  //   如果身體陷進去了，就往「最近的出口」推出去：往旁邊推，或往上抬，選要移動比較少的那個。
+  avoidFins() {
+    if (this.finT > 0) this.finT--;
+    const rr = 15 * this.size * this.grow; // 雲霧身體的半徑（大約）
+    for (const T of trees) {
+      if (!T.fins || !T.fw) continue;
+      const dx = this.x - T.x, dz = this.z - T.z;
+      if (Math.hypot(dx, dz) > T.rOut + rr) continue;
+      for (let i = 0; i < T.fins.length; i++) {
+        const a = T.fins[i];
+        const ca = Math.cos(a), sa = Math.sin(a);
+        const along = dx * ca + dz * sa;     // 沿著板根往外多遠
+        if (along < T.rIn || along > T.rOut + rr * 0.5) continue;
+        const t = constrain((along - T.rIn) / (T.rOut - T.rIn), 0, 1);
+        const seed = i * T.fs;
+        // 板根在這裡的高度（跟 addOrganicFin 一樣）
+        const top = Math.max(0, T.h0 * Math.pow(1 - t, 1.85) + Math.sin(t * PI * 2.4 + seed) * 6 * (1 - t));
+        const hgt = -this.y;                 // 牠離地多高
+        const lift = top + rr - hgt;         // 要往上抬多少才會在板根上面
+        if (lift <= 0) continue;
+        // 板根在這個高度的厚度（底部 wb、頂端只剩三成），中心線會左右彎（zc）
+        const wb = T.fw * (1 - 0.58 * t) * (1 + 0.1 * Math.sin(t * 8 + seed));
+        const half = top > 0 ? lerp(wb, wb * 0.3, constrain(hgt / top, 0, 1)) : 0;
+        const zc = (i % 2 === 0 ? 1 : -1) * T.fc * Math.sin(t * PI * 1.25 + seed);
+        const q = -dx * sa + dz * ca - zc;   // 離板根中心線多遠（有正負＝在哪一側）
+        const side = half + rr - Math.abs(q); // 要往旁邊推多少才會出來
+        if (side <= 0) continue;
+        if (side < lift) {
+          const s = q >= 0 ? 1 : -1;
+          const nx = -sa * s, nz = ca * s;   // 板根側面朝外的方向
+          this.x += nx * side;
+          this.z += nz * side;
+          const vn = this.vx * nx + this.vz * nz;
+          if (vn < 0) { this.vx -= vn * nx; this.vz -= vn * nz; } // 撞上去的那一部分速度歸零
+          // 不要一直貼在板根牆上：像雲飄過山脊一樣，往上浮、順著板根往外滑（越外面板根越矮，越容易翻過去）
+          //   貼著越久，往上浮得越用力（finT＝連續碰到板根幾幀），一定翻得過去
+          this.finT = (this.finT || 0) + 2;
+          this.vy = Math.min(this.vy, 0) - 0.45 - Math.min(1.6, this.finT * 0.02);
+          this.vx += ca * 0.35;
+          this.vz += sa * 0.35;
+        } else {
+          this.y -= lift;
+          if (this.vy > 0) this.vy = 0;
+        }
       }
     }
   }

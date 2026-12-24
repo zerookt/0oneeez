@@ -28,9 +28,10 @@ const MAX_FUNGI_PER_TREE = 4;
 const fungiOnTree = (i) => fungi.reduce((n, f) => n + ((f.t || 0) === i ? 1 : 0), 0);
 
 // 生物帶來的菌種在第 i 棵樹上落腳：從很小的一點開始長
-function plantFungus(i, x, y, z) {
+// ★ M4：strain＝菌種，跟牠身上沾到的那一處菌落一樣（evolution.js）
+function plantFungus(i, x, y, z, strain = 'common') {
   const T = trees[i];
-  const f = { t: i, a: Math.atan2(z - T.z, x - T.x), h: constrain(-y, 70, 400), s: 0.05, hl: 0.9, fresh: true };
+  const f = { t: i, a: Math.atan2(z - T.z, x - T.x), h: constrain(-y, 70, 400), s: 0.05, hl: 0.9, fresh: true, strain };
   fungi.push(f);
   return f;
 }
@@ -963,6 +964,8 @@ function drawTrunkLife() {
     push();
     translate(T.x + Math.cos(f.a) * (T.r + 1), -f.h, T.z + Math.sin(f.a) * (T.r + 1));
     rotateY(HALF_PI - f.a);
+    // ★ M4：不同菌種顏色不同（層孔菌棕、溪苔菌青、光斑菌金、鈦鏽菌灰紫）
+    const st = typeof strainOf === 'function' ? strainOf(f) : { cap: [150, 104, 70], rim: [226, 204, 160] };
     if (f.s > 0.03) {
       for (const sh of SHELF) {
         const rr = 13 * sh[2] * f.s;
@@ -972,12 +975,12 @@ function drawTrunkLife() {
         push();
         translate(0, 0.5, 0);
         scale(1.08, 0.06, 0.86);
-        fill(226, 204, 160);
+        fill(st.rim[0], st.rim[1], st.rim[2]);
         sphere(rr, 12, 4);
         pop();
         // 扇形的菌蓋
         scale(1, 0.15, 0.8);
-        fill(150, 104, 70);
+        fill(st.cap[0], st.cap[1], st.cap[2]);
         sphere(rr, 12, 6);
         pop();
       }

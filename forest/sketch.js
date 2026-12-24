@@ -70,6 +70,11 @@ function whatIsItDoing(c) {
   if (globalQuakeT > 0) return '地在震動，牠把自己縮成一顆果凍球';
   if (branches.some((b) => b.state === 'warn' && b.t > 0 && Math.hypot(b.x - c.x, b.z - c.z) < b.len / 2 + 40)) return '頭上有枝幹要掉下來了！快帶牠飛開';
   if (c.gift) return c.gift.t > 0 ? `正把光分給 ${c.gift.to.name}` : `飛向 ${c.gift.to.name}，準備把光分給牠`;
+  if (c.nesting) {
+    const mate = c.nesting.a === c ? c.nesting.b : c.nesting.a;
+    return c.nesting.phase === 'go' ? `和 ${shortName(mate)} 一起飛回根洞，準備產下露卵` : `和 ${shortName(mate)} 守著剛產下的露卵`;
+  }
+  if (typeof senseNear === 'function' && senseNear(c)) return '靠在你的手心光旁邊充能';
   const giver = creatures.find((o) => o.gift && o.gift.to === c && o.gift.t > 0);
   if (giver) return `${giver.name} 正把光分給牠`;
   if (c.dryT > 0) return '身體快乾掉了，撐不了多久';
@@ -104,6 +109,7 @@ function askLeave() {
   if (millis() < leaveArmUntil) {
     leaveArmUntil = 0;
     forgetGuest(c.id); // 先從這台電腦的紀錄移除，就算飄走途中重新整理也不會回來
+    forgetBrood(c.id); // 森林自己生的孩子也一樣（evolution.js）
     c.leave();
   } else {
     leaveArmUntil = millis() + 3000;
@@ -184,7 +190,9 @@ function refreshCard() {
   $('cHyd').style.background = c.hyd < 0.3 ? '#c9775f' : '#8fc7c9';
   // 跟誰最常交換光、身上有沒有菌種
   const top = Object.entries(c.bonds).sort((a, b) => b[1] - a[1])[0];
-  ui.cMeta.textContent = `設計者：${c.creator} · 第 ${c.lives} 生` +
+  const gl = geneLine(c);
+  if ($('cGenes').textContent !== gl) $('cGenes').textContent = gl;
+  ui.cMeta.textContent = (c.parents ? '在森林裡出生' : `設計者：${c.creator}`) + ` · 第 ${c.lives} 生` +
     (top ? ` · 和${top[0].split(' ')[0]}交換過 ${top[1]} 次光` : '') +
     (c.spore ? ' · 身上沾著菌種' : '');
   // 遠行（刪除）按鈕：只有訪客的生物才有
@@ -220,6 +228,8 @@ function setHint() {
   let t;
   if (designerOpen) {
     t = touch ? '點預覽中的牠可以聽牠的聲音 · 拖曳轉個角度看看' : '點預覽中的牠可以聽牠的聲音 · 拖曳畫面轉個角度看看 · Esc 取消';
+  } else if (typeof Sense !== 'undefined' && Sense.on && Sense.ready) {
+    t = '張開手＝手心光，牠們會靠過來充能 · 手心光碰到牠時捏一下＝摸摸 · 握拳＝把光收起來';
   } else if (sel) {
     t = touch
       ? '用右下方向鍵帶牠飛 · 再點牠一下＝摸摸牠 · 點空地＝放開'
@@ -422,6 +432,7 @@ function setup() {
   if (SHOT) document.body.classList.add('shot');
 
   buildWorld();
+  assignStrains(); // ★ M4：依真菌長的位置決定菌種（evolution.js）
 
   // 森林原本就住著的五隻
   // ★ 五官照個性配（12/10 新增；選項跟孵育介面一樣）
@@ -440,6 +451,7 @@ function setup() {
   ];
   for (const cfg of seeds) creatures.push(new Creature({ creator: '原始森林', ...cfg }));
   restoreGuests();  // 把之前訪客孵化的生物放回森林
+  restoreLineage(); // ★ M4：晶核裡的突變、森林自己生的孩子（evolution.js）
   initDesignerUI();
 
   let seen = false;
@@ -498,6 +510,8 @@ function updateWorld() {
     if (selectedId === c.id) selectCreature(null);
   }
   updateLife(); // 落木、地震（life.js）
+  updateEvolution(); // 繁殖、族群紀錄（evolution.js）
+  if (typeof updateSense === 'function') updateSense(); // 鏡頭感應（sense.js）
 
   for (const f of fungi) {
     // 剛被帶來的新菌落長得比較快（約 15 秒長成），之後跟其他菌落一樣慢慢恢復
@@ -571,11 +585,13 @@ function draw() {
   drawAtmosphere();
 
   lights3();
+  if (typeof senseLights === 'function') senseLights(); // 手心光照亮附近的生物（sense.js）
   // 半透明的身體要「先畫遠的、再畫近的」，近的才會正確地蓋在遠的前面
   const camDist = (c) => (c.x - ex) ** 2 + (c.y - ey) ** 2 + (c.z - ez) ** 2;
   const order = creatures.slice().sort((a, b) => camDist(b) - camDist(a));
   for (const c of order) c.render();
   if (designerOpen && draft) draft.render();
+  if (typeof drawSenseLight === 'function') drawSenseLight(); // 手心光（sense.js）
 
   drawFog();
 
@@ -656,6 +672,9 @@ function feedFungus(f) {
     receiver.en = min(1, receiver.en + 0.18);
     receiver.react = 65;
     receiver.treatT = 36;
+    // ★ M4：親手餵的那一口，菌種比較有機會改寫牠的晶核
+    if (f.strain && f.strain !== 'common') logEvent(`你餵 ${shortName(receiver)} 吃了${strainOf(f).label}`);
+    eatStrain(receiver, f, true);
   }
   for (let i = 0; i < 14; i++) {
     flow.push({ x: p[0] + random(-14, 14), y: p[1] + random(-14, 14), z: p[2], target: receiver, c: random() < 0.5 ? [255, 215, 90] : [160, 255, 180] });
@@ -797,6 +816,8 @@ function keyPressed() {
   if (key === 'f' || key === 'F') { toggleFace(); return false; }
   if (key === 'e' || key === 'E') { doGift(); return false; }
   if (key === 'z' || key === 'Z') { toggleNear(); return false; }
+  if (key === 'g' || key === 'G') { toggleEvo(); return false; }
+  if ((key === 'c' || key === 'C') && typeof toggleSense === 'function') { toggleSense(); return false; }
   if (key >= '1' && key <= '9') { lookCloser(creatures[+key - 1]); return false; }
   if (key === 'q' || key === 'Q') { treefallQuake(); return false; }
   if (key === 'r' || key === 'R') { resetView(); return false; }

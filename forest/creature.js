@@ -123,6 +123,15 @@ class Creature {
     this.sowTo = -1;      // 正要飛去播種的樹（-1＝沒有）
     this.sowT = 0;
     this.sown = 0;        // 一共幫幾棵樹種過菌
+
+    // ★ M4 族群與演化（evolution.js）：基因寫在晶核裡，0＝沒有、1＝完全表現
+    //   hydro 保水膜（溪苔菌）／lumen 亮核（光斑菌）／shell 硬膜（鈦鏽菌）
+    this.genes = { hydro: 0, lumen: 0, shell: 0, ...(cfg.genes || {}) };
+    this.gen = cfg.gen || 1;            // 第幾代（原本住在森林裡的、訪客孵的都是第 1 代）
+    this.parents = cfg.parents || null; // 爸媽的名字
+    this.mutations = 0;
+    this.nesting = null;                // 正在跟另一隻一起回根洞產卵
+    this.breedCD = random(1200, 2400);  // 多久之後才有力氣繁殖
   }
 
   // 真正「活著、在森林裡行動」的狀態（不在卵裡、也沒有散成霧）
@@ -136,6 +145,7 @@ class Creature {
     this.gift = null;
     this.spore = null;
     this.sowTo = -1;
+    this.nesting = null;
     this.state = 'dying';
     this.stateT = 0;
     this.deathCause = cause;
@@ -155,6 +165,7 @@ class Creature {
     this.gift = null;
     this.spore = null;
     this.sowTo = -1;
+    this.nesting = null;
     this.hatchT = 0;
     this.state = 'leaving';
     this.stateT = 0;
@@ -430,15 +441,18 @@ class Creature {
       const T = trees[i];
       if (Math.hypot(this.x - T.x, this.z - T.z) - T.r > 70) continue;
       if (fungiOnTree(i) >= MAX_FUNGI_PER_TREE) continue;
-      const f = plantFungus(i, this.x, this.y, this.z);
+      // ★ M4：新菌落跟原本那一處是同一個菌種（菌種就這樣被樹醫帶著在森林裡擴散）
+      const strain = this.spore.strain || 'common';
+      const f = plantFungus(i, this.x, this.y, this.z, strain);
       const p = fpos(f);
-      for (let k = 0; k < 12; k++) flow.push({ x: this.x, y: this.y, z: this.z, target: { x: p[0], y: p[1], z: p[2] }, c: [150, 245, 175] });
+      for (let k = 0; k < 12; k++) flow.push({ x: this.x, y: this.y, z: this.z, target: { x: p[0], y: p[1], z: p[2] }, c: [...STRAINS[strain].rim] });
       this.react = 50;
       this.spore = null;
       this.sowTo = -1;
       this.sown++;
       speak(this, 'joy', 0.5);
-      logEvent(i === 0 ? `${this.name} 把菌種帶回了母樹` : `${this.name} 把菌種帶到了另一棵巨木上，新的菌落開始長了`);
+      const sl = STRAINS[strain].label;
+      logEvent(i === 0 ? `${this.name} 把${sl}的菌種帶回了母樹` : `${this.name} 把${sl}的菌種帶到了另一棵巨木上，新的菌落開始長了`);
       return;
     }
   }
@@ -467,14 +481,17 @@ class Creature {
     if (this.state !== 'alive') { this.updateAfterlife(); return; }
     if (this.grow < 1) this.grow = min(1, this.grow + 0.0025);
 
-    // 能量緩慢消耗
+    // 能量緩慢消耗（★ M4：亮核的代價——核心越亮，平常耗的能量越多）
+    const G = this.genes;
     const speedNow = Math.hypot(this.vx, this.vy, this.vz);
-    this.en = max(0, this.en - (0.00003 + min(8, speedNow) * 0.000008));
+    this.en = max(0, this.en - (0.00003 + min(8, speedNow) * 0.000008) * (1 + 0.6 * G.lumen));
     const vigor = 0.38 + 0.62 * min(1, this.en * 2);
+    if (this.breedCD > 0) this.breedCD--;
 
     // ★ M5：水分。平常慢慢蒸散；待在光柱裡會乾得很快（M1：移動光斑的局部脫水壓力）
+    //   ★ M4：保水膜讓蒸散慢一半
     this.sun = sunExposure(this.x, this.y, this.z);
-    this.hyd = max(0, this.hyd - (0.00006 + this.sun * 0.0006));
+    this.hyd = max(0, this.hyd - (0.00006 + this.sun * 0.0006) * (1 - 0.5 * G.hydro));
 
     // ★ M5：能量或水分歸零太久，就撐不下去了
     this.starveT = this.en <= 0.001 ? this.starveT + 1 : max(0, this.starveT - 3);
@@ -567,6 +584,11 @@ class Creature {
           ay += ((bestP[1] - this.y) / d) * 0.42;
           az += ((bestP[2] - this.z) / d) * 0.42;
         }
+      } else if (this.nesting) {
+        // ★ M4：跟伴侶一起回根洞產卵、守著露卵（evolution.js）
+        this.curl = max(0, this.curl - 0.06);
+        const s = nestSteer(this);
+        ax += s[0]; ay += s[1]; az += s[2];
       } else if (this.sowTo >= 0 && this.spore) {
         // 播種旅行：飛向目標巨木的樹幹（碰到樹幹附近就會自動留下菌種，見 trySow）
         this.curl = max(0, this.curl - 0.04);
@@ -676,13 +698,19 @@ class Creature {
         }
       }
 
+      // ★ M5：鏡頭感應的手心光（sense.js）：好奇的靠過來、害羞的躲開
+      if (typeof senseSteer === 'function') {
+        const s = senseSteer(this);
+        if (s) { ax += s[0]; ay += s[1]; az += s[2]; }
+      }
+
       this.vx = (this.vx + ax * vigor) * 0.94;
       this.vy = (this.vy + ay * vigor) * 0.94;
       this.vz = (this.vz + az * vigor) * 0.94;
     }
 
-    // 速度上限與漂浮位移
-    const maxSpd = (isManual ? 8.2 : 4.2) * vigor;
+    // 速度上限與漂浮位移（★ M4：硬膜比較重，飛得慢一點）
+    const maxSpd = (isManual ? 8.2 : 4.2) * vigor * (1 - 0.2 * G.shell);
     const sp = Math.hypot(this.vx, this.vy, this.vz);
     if (sp > maxSpd) {
       this.vx *= maxSpd / sp;
@@ -739,7 +767,7 @@ class Creature {
     if (this.greetT > 0) this.greetT--;
 
     // 發光復甦與自然取食
-    let targetGlow = this.en > 0.05 ? Math.pow((this.en - 0.05) / 0.95, 1.2) * this.glowPower : 0;
+    let targetGlow = this.en > 0.05 ? Math.pow((this.en - 0.05) / 0.95, 1.2) * this.glowPower * (1 + 0.3 * G.lumen) : 0;
     if (this.trait === 'sleepy' && this.curl > 0.4) targetGlow *= 0.3;
     if (this.react > 0) targetGlow = min(1.3, targetGlow + (this.react / 72) * 0.35);
     this.glow = lerp(this.glow, targetGlow, 0.05);
@@ -752,15 +780,18 @@ class Creature {
           f.hl = min(1, f.hl + 0.01);
           this.en = min(1, this.en + 0.0028);
           // 吃真菌的時候，身上會沾到菌種（之後可能被帶到別棵樹上）
-          if (!this.spore && random() < 0.004) this.spore = { from: f.t || 0 };
-          if (frameCount % 3 === 0) flow.push({ x: p[0], y: p[1], z: p[2], target: this, c: [175, 245, 195] });
+          if (!this.spore && random() < 0.004) this.spore = { from: f.t || 0, strain: f.strain || 'common' };
+          // ★ M4：特別的菌種偶爾會改寫牠的晶核（突變，evolution.js）
+          eatStrain(this, f);
+          if (frameCount % 3 === 0) flow.push({ x: p[0], y: p[1], z: p[2], target: this, c: [...strainOf(f).rim] });
         }
       }
       for (const d of drops) {
         const p = dpos(d);
         if (d.s > 0.25 && Math.hypot(this.x - p[0], this.y - p[1], this.z - p[2]) < 75) {
           d.s -= 0.01;
-          this.en = min(1, this.en + 0.004);
+          // ★ M4：亮核的好處——光訊號更強，樹給的蜜露更多（M2：發光換蜜露）
+          this.en = min(1, this.en + 0.004 * (1 + 0.8 * G.lumen));
           this.hyd = min(1, this.hyd + 0.005);
           if (frameCount % 3 === 0) flow.push({ x: p[0], y: p[1], z: p[2], target: this, c: [255, 205, 80] });
         }
@@ -916,7 +947,9 @@ class Creature {
 
     // 觸鬚尾巴（從 4 顆精簡為 3 顆維持 60fps）
     // 乾燥時身體往蒼白的灰白靠
-    const bc = dry > 0 ? this.bodyColor.map((v, i) => lerp(v, [232, 232, 226][i], dry * 0.7)) : this.bodyColor;
+    // ★ M4：保水膜帶一點溪水的青色、硬膜帶一點金屬的灰紫（沒有突變時跟原本一樣）
+    const body0 = geneBodyColor(this);
+    const bc = dry > 0 ? body0.map((v, i) => lerp(v, [232, 232, 226][i], dry * 0.7)) : body0;
     const cc = this.coreColor;
     for (let i = 0; i < 4; i++) {
       for (let k = 1; k < 4; k++) {
@@ -963,7 +996,7 @@ class Creature {
         constrain(bc[0] + v, 0, 255),
         constrain(bc[1] + v, 0, 255),
         constrain(bc[2] + v, 0, 255),
-        (150 + 28 * night - 30 * dry) * (1 - dis)
+        (150 + 28 * night - 30 * dry + 30 * this.genes.shell) * (1 - dis)
       );
       sphere(r, 11, 8);
       pop();
@@ -976,14 +1009,15 @@ class Creature {
     //   正面看時才不會像第三隻眼睛。做法是 7 層半透明的球，由外往內一層比一層濃一點點。
     //   全部用「黑色 fill＋自發光」：顏色完全是牠自己的光，不會被環境光照白。
     //   p5 的自發光不會乘上透明度，所以每一層都自己乘上透明度，光暈才真的是淡的。
-    const gr = 1 + 0.05 * Math.sin(T * 0.07 + this.ph);
+    // ★ M4：亮核的芯大一圈、亮一點
+    const gr = (1 + 0.05 * Math.sin(T * 0.07 + this.ph)) * (1 + 0.22 * this.genes.lumen);
     const fadeD = 1 - dis;
     const k = constrain(g, 0, 1);
     const out = g > 0.04;
     // 核心色再飽和一點，才不會在米白身體上被洗成白色；熄滅時是灰灰的石英色
     const avg = (cc[0] + cc[1] + cc[2]) / 3;
     const vc = out ? cc.map((v) => constrain(avg + (v - avg) * 1.4, 0, 255)) : [150, 158, 164];
-    const lit = out ? 0.7 * (0.45 + 0.55 * k) : 0.5; // 自發光大約七成；能量低時暗一點，但不會消失
+    const lit = (out ? 0.7 * (0.45 + 0.55 * k) : 0.5) * (1 + 0.3 * this.genes.lumen); // 自發光大約七成；能量低時暗一點，但不會消失
     const pulse = 1 + 0.05 * Math.sin(T * 0.11 + this.ph);
     push();
     // [半徑, 透明度]：最裡面那層（透明度約 140）就是「芯」

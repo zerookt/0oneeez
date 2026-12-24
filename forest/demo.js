@@ -230,6 +230,56 @@ function buildDemoSteps() {
     dur: 900
   });
 
+  // ★ M4 族群與演化
+  S.push({
+    text: ['突變：菇的顏色不一樣，吃了可能被改寫晶核', '溪邊青色的溪苔菌、樹頂金色的光斑菌、遺跡旁灰紫的鈦鏽菌；右上「族群」（G）看整個族群'],
+    hl: () => $('evoBtn'),
+    start: () => {
+      setTimeLock(0);
+      toggleEvo(true);
+      const p = byId(1);
+      if (!p || !p.alive) return;
+      Demo.genesBefore = { ...p.genes };
+      selectCreature(p);
+      camD = NORMAL_D;
+      const d = (f) => { const q = fpos(f); return Math.hypot(q[0] - p.x, q[1] - p.y, q[2] - p.z); };
+      Demo.evoF = fungi.filter((f) => f.strain === 'stream').sort((a, b) => d(a) - d(b))[0] || null;
+    },
+    tick: (t) => {
+      const p = byId(1), f = Demo.evoF;
+      if (t === 80 && p && p.alive && f) {
+        f.s = max(f.s, 0.6);
+        feedFungus(f);
+        if (p.genes.hydro === Demo.genesBefore.hydro) mutate(p, 'hydro', f); // 示範一定要看到突變
+      }
+    },
+    dur: 420
+  });
+
+  S.push({
+    text: ['遺傳：常互相分光的兩隻，會一起回根洞產下露卵', '孩子的每個基因從爸爸或媽媽那邊各拿一份；觀察卡上寫著牠是第幾代、帶著哪些基因'],
+    start: () => {
+      Demo.child = null;
+      Demo.pair = null;
+      const a = byId(1), b = byId(4);
+      if (!a || !b || !a.alive || !b.alive || loadBrood().length >= MAX_BROOD) return;
+      for (const c of [a, b]) {
+        c.en = 0.9; c.hyd = 1; c.gift = null; c.sowTo = -1; c.spore = null;
+        c.x = NEST.x + random(60, 90); c.y = NEST.y - 60; c.z = NEST.z + random(40, 80); c.vx = c.vy = c.vz = 0;
+      }
+      selectCreature(a);
+      guideUntil = 0;
+      camD = 200;
+      Demo.pair = startNesting(a, b);
+    },
+    tick: () => {
+      const p = Demo.pair;
+      if (p && p.child && !Demo.child) { Demo.child = p.child; selectCreature(p.child); camD = 150; }
+    },
+    done: () => !Demo.pair || (Demo.child && Demo.child.alive && Demo.child.react < 20),
+    dur: 1800
+  });
+
   S.push({
     text: ['孵育一隻新的樹醫', '右上「孵育新生物」：顏色、表情、聲音和個性由訪客決定，牠會從根洞的露卵裡孵出來'],
     hl: () => $('designBtn'),
@@ -336,6 +386,15 @@ function stopDemo() {
   const g = Demo.guest;
   if (g && !g.gone && g.state !== 'leaving') { forgetGuest(g.id); g.leave(); }
   Demo.guest = null;
+  // ★ M4：示範裡的突變和孩子也還原，不改到這台電腦真正的族群紀錄
+  const ch = Demo.child;
+  if (ch && !ch.gone && ch.state !== 'leaving') { forgetBrood(ch.id); ch.leave(); }
+  if (Demo.pair) { endNesting(Demo.pair); Demo.pair = null; }
+  Demo.child = null;
+  const p = byId(1);
+  if (p && Demo.genesBefore) { p.genes = { ...Demo.genesBefore }; saveLineage(); }
+  Demo.genesBefore = null;
+  toggleEvo(false);
   setTimeLock(Demo.timeBefore);
   setDemoHighlight(null);
   $('demoBar').hidden = true;

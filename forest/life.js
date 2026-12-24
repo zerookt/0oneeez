@@ -184,11 +184,15 @@ function updateLife() {
         }
         ripples.push({ x: b.x, z: b.z, t: 0, water: onStream(b.x, b.z) });
       }
-      // 砸到了嗎？
+      // 砸到了嗎？（★ M4：同一根枝幹只會砸同一隻一次；有硬膜的有機會擋下來）
       const [a, e] = branchEnds(b);
+      if (!b.hit) b.hit = new Set();
       for (const c of creatures) {
-        if (!c.alive) continue;
-        if (distToSegment(c, a, e) < b.r + 13 * c.size * c.grow) c.die('treefall');
+        if (!c.alive || b.hit.has(c.id)) continue;
+        if (distToSegment(c, a, e) < b.r + 13 * c.size * c.grow) {
+          b.hit.add(c.id);
+          if (!shellSaves(c)) c.die('treefall');
+        }
       }
     } else if (b.state === 'down' && b.t > LIE_FRAMES) {
       // 慢慢沉進苔蘚裡

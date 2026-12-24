@@ -70,6 +70,7 @@
 
     /* 右上：工具 */
     #tools { position: fixed; top: 14px; right: 16px; z-index: 5; display: flex; gap: 8px; }
+    @media (max-width: 900px) { #tools { flex-wrap: wrap; justify-content: flex-end; max-width: calc(100vw - 200px); } }
 
     /* 左下：觀察卡 */
     #card {
@@ -232,6 +233,48 @@
       #demoBar button { grid-row: 2; }
     }
 
+    /* 右上：族群紀錄（M4 演化） */
+    #evo {
+      position: fixed; top: 60px; right: 16px; z-index: 6;
+      width: min(330px, calc(100vw - 32px)); max-height: calc(100vh - 140px); overflow-y: auto;
+      background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+      padding: 14px 16px 12px;
+    }
+    #evo header { display: flex; align-items: baseline; gap: 10px; }
+    #evo h2 { margin: 0; font: 700 17px/1.3 var(--serif); letter-spacing: .08em; }
+    #evoClose { margin-left: auto; padding: 2px 8px; font-size: 16px; line-height: 1; background: none; border-color: transparent; color: var(--ink-dim); }
+    #evoSum { margin: 6px 0 10px; font-size: 12px; color: var(--ink-dim); }
+    #evo .gene { margin: 0 0 10px; }
+    #evo .g-head { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 4px; }
+    #evo .g-head b { font: 700 14px var(--serif); color: var(--ink); }
+    #evo .g-head span { font-size: 11px; color: var(--ink-dim); }
+    #evo .gene p { margin: 4px 0 0; font-size: 11px; line-height: 1.5; color: var(--ink-faint); }
+    #evo h3 { margin: 12px 0 6px; font: 500 12px var(--sans); color: var(--honey); letter-spacing: .06em; }
+    #evoStrains { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 12px; color: var(--ink-dim); }
+    #evoStrains span::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--dot); margin-right: 5px; vertical-align: 0; }
+    #evoLog { margin: 0; padding: 0; list-style: none; font: 500 12px/1.6 var(--serif); }
+    #evoLog li span { font: 11px var(--sans); color: var(--honey); margin-right: 4px; }
+    #evoLog li.empty { color: var(--ink-faint); font-family: var(--sans); }
+    #evo .note { font-size: 11px; color: var(--ink-faint); border-top: 1px solid var(--line); padding-top: 8px; margin-top: 10px; }
+    body.designing #evo { display: none; }
+    #cGenes { margin: 8px 0 0; font-size: 11px; line-height: 1.5; color: var(--ink-dim); }
+
+    /* 右下：鏡頭感應（M5 ml5） */
+    #sensePanel {
+      position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 5;
+      width: 196px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px;
+    }
+    #sensePanel .cam { position: relative; width: 100%; aspect-ratio: 4 / 3; overflow: hidden; border-radius: 4px; background: #0d110f; }
+    #senseCam { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); opacity: .75; }
+    #senseDot { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: var(--honey); box-shadow: 0 0 10px var(--honey); }
+    #senseState { margin: 6px 0 2px; font: 500 12px/1.4 var(--serif); }
+    #sensePanel .note { margin: 0; font-size: 10px; color: var(--ink-faint); }
+    #sensePanel footer { display: flex; justify-content: flex-end; margin-top: 4px; }
+    #sensePanel footer button { padding: 3px 8px; font-size: 11px; }
+    body.sensing #log { bottom: calc(232px + env(safe-area-inset-bottom, 0px)); }
+    body.designing #sensePanel { display: none; }
+    @media (pointer: coarse) { #sensePanel { bottom: calc(176px + env(safe-area-inset-bottom, 0px)); } }
+
     /* 第一次進來的說明頁 */
     #intro {
       position: fixed; inset: 0; z-index: 20;
@@ -268,6 +311,8 @@
 
   <div id="tools" class="ui">
     <button id="designBtn" class="primary" title="設計一隻自己的樹醫（B）">孵育新生物</button>
+    <button id="evoBtn" title="族群與演化的紀錄（G）">族群</button>
+    <button id="senseBtn" title="用鏡頭感應你的手（C）。影像只在這台電腦裡辨識，不會上傳">感應 · 關</button>
     <button id="timeBtn" title="切換時間（N）">時間 · 自動</button>
     <button id="soundBtn" title="開關聲音（M）">聲音 · 開</button>
     <button id="demoBtn" title="自動把所有玩法示範一次（Esc 結束）">示範</button>
@@ -276,6 +321,26 @@
   </div>
 
   <ul id="log" class="ui" aria-live="polite"></ul>
+
+  <!-- 族群紀錄（evolution.js） -->
+  <aside id="evo" class="ui" hidden aria-label="族群與演化">
+    <header><h2>族群紀錄</h2><button id="evoClose" aria-label="關閉">×</button></header>
+    <p id="evoSum"></p>
+    <div id="evoGenes"></div>
+    <h3>森林裡的菌種</h3>
+    <div id="evoStrains"></div>
+    <h3>最近發生的事</h3>
+    <ol id="evoLog"></ol>
+    <p class="note">吃了特別的菌種，晶核可能被改寫（突變）。兩隻常互相分光、身體健康的樹醫，會一起回根洞產下露卵，孩子的每個基因從爸爸或媽媽那邊各拿一份（遺傳）。越適應這片森林的，越少散成霧、越常有孩子，牠的基因就會越來越多（演化）。</p>
+  </aside>
+
+  <!-- 鏡頭感應（sense.js） -->
+  <div id="sensePanel" class="ui" hidden>
+    <div class="cam"><video id="senseCam" muted playsinline></video><i id="senseDot" hidden></i></div>
+    <p id="senseState">正在打開鏡頭……</p>
+    <p class="note">影像只在這台電腦裡辨識，不會上傳</p>
+    <footer><button id="senseOff" type="button">關掉鏡頭</button></footer>
+  </div>
 
   <aside id="designer" class="ui" hidden aria-label="孵育新生物">
     <header>
@@ -323,6 +388,7 @@
     <p id="cStatus"></p>
     <div class="meter"><span id="cEnLabel">核心光</span><div class="bar"><i id="cEn"></i></div></div>
     <div class="meter" id="cHydRow"><span>水分</span><div class="bar"><i id="cHyd"></i></div></div>
+    <p id="cGenes"></p>
     <p id="cMeta"></p>
     <button id="cGift" class="gift" title="把核心的光分給同伴（E）">分光</button>
     <button id="cLeave" hidden title="訪客孵化的生物可以讓牠離開森林（會從這台電腦的紀錄刪除）">讓牠遠行（離開這片森林）</button>
@@ -375,6 +441,8 @@
         <dt>重生</dt><dd>散成霧的生物，晶核會被母樹的菌絲接回根洞，在露卵裡重新凝聚。點露卵可以分光給牠</dd>
         <dt>放開</dt><dd>點空地、按 <kbd>Esc</kbd>，或卡片右上的 ×</dd>
         <dt>孵育</dt><dd>右上「孵育新生物」：設計一隻你自己的樹醫，牠會從母樹根洞的露卵裡孵出來。想讓牠離開時，觀察卡下方有「讓牠遠行」（原本的五隻不能）</dd>
+        <dt>演化</dt><dd>菇有四種顏色：溪邊的溪苔菌（青）、樹頂的光斑菌（金）、遺跡旁的鈦鏽菌（灰紫）會讓吃到的樹醫突變；常互相分光的兩隻會回根洞產下露卵，孩子會遺傳爸媽的基因。右上「族群」（<kbd>G</kbd>）看整個族群怎麼變</dd>
+        <dt>感應</dt><dd>右上「感應」（<kbd>C</kbd>）打開鏡頭：張開手，手心會在森林裡變成一團光，牠們會靠過來充能；捏指＝摸摸牠，握拳＝把光收起來。影像只在這台電腦裡辨識，不會上傳</dd>
         <dt>示範</dt><dd>右上「示範」：森林會自己把所有玩法演一次（<kbd>Esc</kbd> 結束）</dd>
         <dt>其他</dt><dd><kbd>N</kbd> 切換時間 · <kbd>M</kbd> 聲音開關 · <kbd>Tab</kbd> 換一隻 · <kbd>R</kbd> 回到皮皮身邊 · <kbd>H</kbd> 再看一次說明</dd>
       </dl>
@@ -388,7 +456,9 @@
   <script src="forest/creature.js"></script>
   <script src="forest/designer.js"></script>
   <script src="forest/life.js"></script>
+  <script src="forest/evolution.js"></script>
   <script src="forest/sketch.js"></script>
   <script src="forest/demo.js"></script>
+  <script src="forest/sense.js"></script>
 </body>
 </html>

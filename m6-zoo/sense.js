@@ -23,6 +23,7 @@ const Sense = {
   hands: [], gotAt: 0,
   present: false, goneT: 999,
   sx: 0, sy: 0, open: 0, pinch: false, petted: false,
+  demo: false, t0: 0,   // demo＝示範中用假手代替鏡頭（demo.js）；t0＝假手的動作從哪一幀開始算
   light: { x: 0, y: -100, z: 0, k: 0 }
 };
 
@@ -122,9 +123,10 @@ function setSenseState(t) {
 
 // 假的手（開發測試用）：一隻慢慢畫圈的手，每隔幾秒握拳、捏一下
 function fakeHand() {
-  const t = frameCount * 0.01;
-  const cxp = 160 + Math.cos(t) * 50, cyp = 130 + Math.sin(t * 1.3) * 30;
-  const phase = (frameCount % 600) / 600;
+  const f = frameCount - Sense.t0;
+  const t = f * 0.01;
+  const cxp = 160 + Math.sin(t) * 50, cyp = 130 + Math.sin(t * 1.3) * 30;
+  const phase = (f % 600) / 600;
   const fist = phase > 0.75 && phase < 0.85;
   const pinch = phase > 0.55 && phase < 0.6;
   const kp = [];
@@ -148,13 +150,14 @@ const kd = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 // ============================================================================
 function updateSense() {
   const L = Sense.light;
-  if (!Sense.on) { L.k = lerp(L.k, 0, 0.1); return; }
+  if (!Sense.on && !Sense.demo) { L.k = lerp(L.k, 0, 0.1); return; }
+  const fake = FAKE_HAND || Sense.demo;
   let hand = null;
-  if (FAKE_HAND) hand = fakeHand();
+  if (fake) hand = fakeHand();
   else if (Sense.ready && millis() - Sense.gotAt < 500) hand = Sense.hands[0] || null;
 
-  const vw = FAKE_HAND ? 320 : (Sense.video && Sense.video.videoWidth) || 320;
-  const vh = FAKE_HAND ? 240 : (Sense.video && Sense.video.videoHeight) || 240;
+  const vw = fake ? 320 : (Sense.video && Sense.video.videoWidth) || 320;
+  const vh = fake ? 240 : (Sense.video && Sense.video.videoHeight) || 240;
 
   if (hand && hand.keypoints && hand.keypoints.length >= 21) {
     const kp = hand.keypoints;
@@ -256,6 +259,14 @@ function senseSteer(c) {
   }
   const k = (d > 55 ? 0.3 : -0.05) * L.k; // 靠過來，停在旁邊
   return [(dx / d) * k, (dy / d) * k, (dz / d) * k];
+}
+
+// 示範用：開始／結束假手（不會打開鏡頭）
+function senseDemo(on) {
+  Sense.demo = on;
+  Sense.t0 = frameCount;
+  Sense.petted = false;
+  if (!on && !Sense.on) { Sense.present = false; Sense.goneT = 999; Sense.open = 0; }
 }
 
 function senseNear(c) {

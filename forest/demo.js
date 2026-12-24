@@ -281,6 +281,34 @@ function buildDemoSteps() {
   });
 
   S.push({
+    text: ['演化：越適應這片森林的，基因就越多', '保水膜比較不會乾死、硬膜比較不會被砸死，活得好的就常有孩子；「族群」紀錄看得到每個基因有幾隻帶著'],
+    hl: () => $('evo'),
+    start: () => { toggleEvo(true); focusStart(); camD = NORMAL_D; },
+    dur: 420
+  });
+
+  // ★ M5 鏡頭感應：示範時不開鏡頭，用一隻假手代替
+  S.push({
+    text: ['鏡頭感應：把手伸到鏡頭前，手心會變成一團光', '右上「感應」（C）打開鏡頭；示範用一隻假手代替'],
+    hl: () => $('senseBtn'),
+    start: () => {
+      toggleEvo(false);
+      const p = byId(1);
+      if (p && p.alive) { p.en = 0.5; p.hyd = 1; selectCreature(p); guideUntil = 0; camD = 240; }
+      senseDemo(true);
+    },
+    tick: (t) => {
+      // 假手的動作：0～330 幀張開手、330～360 捏指、450～510 握拳（sense.js 的 fakeHand）
+      const how = t < 330 ? '張開手：好奇的靠過來充能、害羞的躲開；待太久身體會被曬乾'
+        : t < 380 ? '捏指（拇指碰食指）：摸摸手心光旁邊的那一隻'
+        : t < 450 ? '張開手：光又亮起來了'
+        : '握拳：把光收起來';
+      if ($('demoHow').textContent !== how) $('demoHow').textContent = how;
+    },
+    dur: 560
+  });
+
+  S.push({
     text: ['孵育一隻新的樹醫', '右上「孵育新生物」：顏色、表情、聲音和個性由訪客決定，牠會從根洞的露卵裡孵出來'],
     hl: () => $('designBtn'),
     start: () => {
@@ -359,6 +387,7 @@ function nextDemoStep() {
   if (!Demo.on) return;
   for (const k in vin) vin[k] = 0;
   if (designerOpen) closeDesigner(false); // 在孵育那一步按「下一步」時，把孵育介面收起來
+  if (Sense.demo) senseDemo(false);        // 感應那一步的假手，換步時收起來
   Demo.i++;
   Demo.t = 0;
   if (Demo.i >= Demo.steps.length) { stopDemo(); return; }
@@ -395,6 +424,7 @@ function stopDemo() {
   if (p && Demo.genesBefore) { p.genes = { ...Demo.genesBefore }; saveLineage(); }
   Demo.genesBefore = null;
   toggleEvo(false);
+  if (Sense.demo) senseDemo(false);
   setTimeLock(Demo.timeBefore);
   setDemoHighlight(null);
   $('demoBar').hidden = true;

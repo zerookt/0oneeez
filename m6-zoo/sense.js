@@ -61,7 +61,8 @@ async function startSense() {
   setSenseBtn('感應 · 開鏡頭…');
   try {
     // 1. 打開鏡頭（瀏覽器會先問你允不允許）
-    Sense.stream = await navigator.mediaDevices.getUserMedia({ video: { width: 320, height: 240, facingMode: 'user' }, audio: false });
+    // ★ 12/24：從 320×240 提高到 640×480，手離鏡頭遠一點也還認得出來
+    Sense.stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' }, audio: false });
     if (!Sense.loading) throw new Error('cancel');
     const v = document.getElementById('senseCam');
     v.srcObject = Sense.stream;
@@ -81,9 +82,13 @@ async function startSense() {
     if (!Sense.loading) throw new Error('cancel');
 
     // 3. 開始持續辨識：每辨識完一張畫面，就把結果放進 Sense.hands
+    // ★ 12/24：只在「有認到手」的時候更新。偶爾一幀沒認到，就沿用上一次的手（見 updateSense 的寬限時間），
+    //          手心光才不會一閃一閃。
     Sense.model.detectStart(v, (results) => {
-      Sense.hands = results || [];
-      Sense.gotAt = millis();
+      if (results && results.length) {
+        Sense.hands = results;
+        Sense.gotAt = millis();
+      }
     });
     Sense.on = Sense.ready = true;
     setSenseState('把手掌對著鏡頭');
@@ -135,7 +140,8 @@ function fakeHand() {
   fingers.forEach((f, i) => {
     const a = -Math.PI / 2 + (i - 2) * 0.35;
     f.forEach((idx, j) => {
-      const r = 18 + j * (fist ? 4 : 14);
+      // 握拳時手指折回掌心：指尖比中間的關節更靠近手腕
+      const r = fist ? [18, 26, 22, 14][j] : 18 + j * 14;
       kp[idx] = { x: cxp + Math.cos(a) * r, y: cyp + 10 + Math.sin(a) * r };
     });
   });
@@ -154,7 +160,7 @@ function updateSense() {
   const fake = FAKE_HAND || Sense.demo;
   let hand = null;
   if (fake) hand = fakeHand();
-  else if (Sense.ready && millis() - Sense.gotAt < 500) hand = Sense.hands[0] || null;
+  else if (Sense.ready && millis() - Sense.gotAt < 350) hand = Sense.hands[0] || null; // 0.35 秒內沒認到都還算「手還在」
 
   const vw = fake ? 320 : (Sense.video && Sense.video.videoWidth) || 320;
   const vh = fake ? 240 : (Sense.video && Sense.video.videoHeight) || 240;
@@ -165,16 +171,28 @@ function updateSense() {
     const ids = [0, 5, 9, 13, 17];
     const px = ids.reduce((s, i) => s + kp[i].x, 0) / ids.length;
     const py = ids.reduce((s, i) => s + kp[i].y, 0) / ids.length;
-    const sx = (px / vw) * width, sy = (py / vh) * height;
+    // ★ 12/24：鏡頭畫面中間 80% 就對應到整個森林畫面（手伸到鏡頭邊緣最容易認不到，不用伸那麼遠）
+    const sx = constrain((px / vw - 0.1) / 0.8, 0, 1) * width;
+    const sy = constrain((py / vh - 0.1) / 0.8, 0, 1) * height;
     const first = !Sense.present;
     Sense.sx = first ? sx : lerp(Sense.sx, sx, 0.35);
     Sense.sy = first ? sy : lerp(Sense.sy, sy, 0.35);
 
-    // 張開的程度：指尖離手腕多遠（用手腕到中指根部的長度當尺，手離鏡頭遠近都一樣）
+    // ★ 12/24 改：一根一根手指看「伸直還是彎起來」。
+    //   伸直的手指，指尖會比中間的關節離手腕更遠；彎起來的手指，指尖會折回來、反而比較近。
+    //   這樣手斜斜的、轉個角度也判斷得出來（以前只看指尖離手腕多遠，手一斜就不準）。
     const base = kd(kp[0], kp[9]) || 1;
-    const spread = [8, 12, 16, 20].reduce((s, i) => s + kd(kp[i], kp[0]), 0) / 4 / base;
-    Sense.open = lerp(Sense.open, constrain((spread - 1.2) / 0.5, 0, 1), 0.2);
-    const pinchNow = kd(kp[4], kp[8]) / base < 0.3;
+    const straight = (tip, mid) => kd(kp[tip], kp[0]) > kd(kp[mid], kp[0]) * 1.12;
+    const idx = straight(8, 6), mid = straight(12, 10), ring = straight(16, 14), pinky = straight(20, 18);
+    const nUp = idx + mid + ring + pinky;
+    Sense.open = lerp(Sense.open, nUp >= 3 ? 1 : nUp <= 1 ? 0 : Sense.open, 0.25);
+
+    // 捏指＝拇指尖碰食指尖，而且中指、無名指、小指至少兩根還伸直（像「OK」的手勢）。
+    // 握拳時拇指也會壓在食指上，多了這個條件就不會被誤認成捏指。
+    // 碰到 0.28 算捏下去，要分開到 0.45 才算放開，手抖一下不會連摸好幾次。
+    const pd = kd(kp[4], kp[8]) / base;
+    const okShape = mid + ring + pinky >= 2;
+    const pinchNow = okShape && (Sense.pinch ? pd < 0.45 : pd < 0.28);
 
     // 手伸進來了
     if (first) {
@@ -190,7 +208,7 @@ function updateSense() {
 
     // 捏一下＝摸摸手心光旁邊的那一隻
     if (pinchNow && !Sense.pinch && L.k > 0.2) {
-      let best = null, bd = 95;
+      let best = null, bd = 150; // ★ 12/24：95 → 150，手心光不用對得那麼準
       for (const c of creatures) {
         if (!c.alive) continue;
         const d = Math.hypot(c.x - L.x, c.y - L.y, c.z - L.z);
@@ -232,12 +250,12 @@ function updateSense() {
   }
   L.k = lerp(L.k, kTarget, 0.12);
 
-  // 待在手心光旁邊：充能，但也會被曬乾一點
+  // 待在手心光旁邊：充能，但也會被曬乾一點（★ 12/24：範圍 75 → 100）
   if (L.k > 0.3) {
     for (const c of creatures) {
       if (!c.alive) continue;
       const d = Math.hypot(c.x - L.x, c.y - L.y, c.z - L.z);
-      if (d > 75) continue;
+      if (d > 100) continue;
       c.en = min(1, c.en + 0.0012 * L.k);
       c.hyd = max(0, c.hyd - 0.00025 * L.k);
       if (frameCount % 10 === 0) flow.push({ x: L.x, y: L.y, z: L.z, target: c, c: [255, 214, 140] });
@@ -251,13 +269,15 @@ function senseSteer(c) {
   if (L.k < 0.25) return null;
   const dx = L.x - c.x, dy = L.y - c.y, dz = L.z - c.z;
   const d = Math.hypot(dx, dy, dz) || 1;
-  if (d > 380) return null;
-  if (c.trait === 'shy') return d < 150 ? [(-dx / d) * 0.22, 0, (-dz / d) * 0.22] : null; // 害羞：躲開
+  // ★ 12/24：感覺得到的範圍 380 → 520，拉力 0.3 → 0.6。
+  //   以前的拉力比牠們平常「回家、找同伴」的力還小，所以看起來像沒反應。
+  if (d > 520) return null;
+  if (c.trait === 'shy') return d < 170 ? [(-dx / d) * 0.3, 0, (-dz / d) * 0.3] : null; // 害羞：躲開
   if (c.trait === 'sleepy') {
-    if (d > 160) return null; // 愛睡：要靠很近才會醒
+    if (d > 200) return null; // 愛睡：要靠很近才會醒
     c.curl = max(0, c.curl - 0.05);
   }
-  const k = (d > 55 ? 0.3 : -0.05) * L.k; // 靠過來，停在旁邊
+  const k = (d > 55 ? 0.6 : -0.08) * L.k; // 靠過來，停在旁邊
   return [(dx / d) * k, (dy / d) * k, (dz / d) * k];
 }
 
@@ -271,7 +291,7 @@ function senseDemo(on) {
 
 function senseNear(c) {
   const L = Sense.light;
-  return L.k > 0.3 && Math.hypot(c.x - L.x, c.y - L.y, c.z - L.z) < 75;
+  return L.k > 0.3 && Math.hypot(c.x - L.x, c.y - L.y, c.z - L.z) < 100;
 }
 
 // 手心光也會照亮旁邊的東西（sketch.js 在畫生物之前呼叫）

@@ -160,7 +160,7 @@ function initDesignerUI() {
     });
   buildChoices('dVoice', Object.entries(VOICES), () => dState.voice.kind,
     (o) => { dState.voice.kind = o[0]; playVoice(dState.voice, 'greet'); },
-    (b, o) => { b.textContent = o[1].label; });
+    (b, o) => { b.textContent = o[1].label; b.title = o[1].desc || ''; });
   buildChoices('dTrait', Object.entries(TRAITS), () => dState.trait, (o) => { dState.trait = o[0]; }, (b, o) => { b.textContent = o[1].label; });
 
   dEl('dName').addEventListener('input', (e) => { dState.name = e.target.value; syncDesigner(false); });

@@ -215,10 +215,14 @@
     #demoBar {
       position: fixed; top: 64px; left: 50%; transform: translateX(-50%); z-index: 6;
       width: min(620px, calc(100vw - 32px));
-      display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 12px;
+      display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px;
       background: var(--panel); border: 1px solid rgba(217, 181, 106, 0.45); border-radius: 8px;
       padding: 10px 14px;
     }
+    #demoBar .demo-btns { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+    /* 「換你試試」的時候：字幕條的框換成實線蜜色，提醒觀眾現在輪到他 */
+    #demoBar.trying { border-color: var(--honey); }
+    #demoBar.trying #demoTitle { color: var(--honey); }
     #demoCount { font: 11px ui-monospace, monospace; color: var(--honey); white-space: nowrap; }
     #demoTitle { margin: 0; font: 700 15px/1.4 var(--serif); letter-spacing: .04em; }
     #demoHow { margin: 2px 0 0; font-size: 12px; line-height: 1.5; color: var(--ink-dim); }
@@ -230,7 +234,7 @@
     @media (max-width: 760px) {
       body.designing #demoBar { left: 50%; width: calc(100vw - 32px); }
       #demoBar { top: 104px; grid-template-columns: auto 1fr; }
-      #demoBar button { grid-row: 2; }
+      #demoBar .demo-btns { grid-column: 1 / -1; justify-content: flex-start; }
     }
 
     /* 右上：族群紀錄（M4 演化） */
@@ -410,8 +414,11 @@
       <p id="demoTitle"></p>
       <p id="demoHow"></p>
     </div>
-    <button id="demoNext" type="button">下一步</button>
-    <button id="demoStop" type="button">結束示範</button>
+    <div class="demo-btns">
+      <button id="demoTry" type="button" title="每個能操作的步驟示範完，停下來讓你自己試一次" aria-pressed="true">跟著做 · 開</button>
+      <button id="demoNext" type="button">下一步</button>
+      <button id="demoStop" type="button">結束示範</button>
+    </div>
   </section>
 
   <div id="pad" class="ui" aria-label="移動">

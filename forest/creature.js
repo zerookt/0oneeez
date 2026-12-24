@@ -128,7 +128,7 @@ class Creature {
     //   hydro 保水膜（溪苔菌）／lumen 亮核（光斑菌）／shell 硬膜（鈦鏽菌）
     this.genes = { hydro: 0, lumen: 0, shell: 0, ...(cfg.genes || {}) };
     this.gen = cfg.gen || 1;            // 第幾代（原本住在森林裡的、訪客孵的都是第 1 代）
-    this.parents = cfg.parents || null; // 爸媽的名字
+    this.parents = cfg.parents || null; // 兩隻親代的名字（牠們沒有性別，不分爸爸媽媽）
     this.mutations = 0;
     this.nesting = null;                // 正在跟另一隻一起回根洞產卵
     this.breedCD = random(1200, 2400);  // 多久之後才有力氣繁殖

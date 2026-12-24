@@ -6,7 +6,7 @@
 //      （溪水、光斑、鈦環遺跡，都是 M1 世界觀的五個參數之一）。
 //      樹醫用體表吸收真菌（M2 第 3 欄），菌種偶爾會把自己的特性寫進牠的晶核。
 //   2. 遺傳：兩隻常常互相分光的樹醫，身體夠健康時會一起回到母樹根洞產下露卵
-//      （M2 第 5 欄）。孩子的每一個基因，隨機從爸爸或媽媽那邊拿一份。
+//      （M2 第 5 欄）。孩子的每一個基因，隨機從兩隻親代的其中一隻拿一份（牠們沒有性別，兩隻是平等的）。
 //   3. 演化：基因有好處也有代價。越適應這片森林的，越少散成霧、越常有力氣繁殖，
 //      牠的基因就會在族群裡越來越多。這件事沒有寫死在程式裡，是森林自己跑出來的。
 //
@@ -48,7 +48,7 @@ const RELIC = { x: R + 52, z: 34 };
 const MAX_BROOD = 4;              // 森林裡最多住幾隻「森林自己生的」孩子（顧及效能）
 const BROOD_KEY = 'pippa-forest-brood-v1';
 const GENE_KEY = 'pippa-forest-genes-v1';
-const LAY_HATCH = 600;            // 露卵產下後多久破卵（約 10 秒，爸媽會在旁邊守著）
+const LAY_HATCH = 600;            // 露卵產下後多久破卵（約 10 秒，兩隻親代會在旁邊守著）
 const NEST_GIVEUP = 2400;         // 40 秒還沒一起回到根洞，就算了
 let nextBreedF = 0;
 const evoEvents = [];             // 族群紀錄裡「最近發生的事」
@@ -169,7 +169,7 @@ function endNesting(pair) {
   }
 }
 
-// 產卵時，爸媽各自要停在根洞的哪裡
+// 產卵時，兩隻親代各自要停在根洞的哪裡
 function nestSpotFor(c) {
   const p = c.nesting;
   const side = p.a === c ? 1 : -1;
@@ -183,7 +183,7 @@ function nestSteer(c) {
   const dx = g.x - c.x, dy = g.y - c.y, dz = g.z - c.z;
   const d = Math.hypot(dx, dy, dz) || 1;
   const k = d > 30 ? 0.3 : -0.02;
-  // 守著露卵的時候，用觸鬚輕輕扇動（M2：父母共同照護，維持濕度）
+  // 守著露卵的時候，用觸鬚輕輕扇動（M2：兩隻一起照護，維持濕度）
   if (c.nesting.phase === 'tend' && frameCount % 24 === 0 && c.nesting.child) {
     flow.push({ x: c.x, y: c.y, z: c.z, target: c.nesting.child, c: [...c.coreColor] });
   }
@@ -210,7 +210,7 @@ function updatePairs() {
 
 const pickOne = (x, y) => (random() < 0.5 ? x : y);
 
-// 孩子的名字：爸媽名字裡各拿一個字
+// 孩子的名字：兩隻親代的名字裡各拿一個字
 //   名字不能跟森林裡的誰重複（分光的紀錄是用名字記的），重複就換一種組法
 function childName(a, b) {
   const s1 = shortName(a)[0], s2 = shortName(b)[0];
@@ -225,7 +225,7 @@ function newId() {
   return Math.max(...ids) + 1;
 }
 
-// ★ 遺傳：每一個基因，隨機從爸爸或媽媽那邊拿一份，再加上一點點自然的誤差
+// ★ 遺傳：每一個基因，隨機從兩隻親代的其中一隻拿一份，再加上一點點自然的誤差
 function inheritGenes(a, b) {
   const g = {};
   for (const k of GENE_KEYS) {
@@ -365,7 +365,7 @@ function updateEvolution() {
 // ============================================================================
 const dots = (v) => { const n = Math.round(v * 4); return '●'.repeat(n) + '○'.repeat(4 - n); };
 
-// 觀察卡上：第幾代、爸媽是誰、帶著哪些基因
+// 觀察卡上：第幾代、親代是誰、帶著哪些基因
 function geneLine(c) {
   const parts = [`第 ${c.gen} 代` + (c.parents ? `（${c.parents.join(' × ')} 的孩子）` : '')];
   const got = GENE_KEYS.filter((k) => c.genes[k] > 0);
